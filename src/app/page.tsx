@@ -6,6 +6,9 @@ import FeaturedProducts from "@/components/FeaturedProducts";
 import Story from "@/components/Story";
 import ProductShowcase from "@/components/ProductShowcase";
 import WhyUs from "@/components/WhyUs";
+import SocialMediaTrustSection from "@/components/SocialMediaTrustSection";
+import VideoGallerySection from "@/components/VideoGallerySection";
+import TrustAssuranceStrip from "@/components/TrustAssuranceStrip";
 import Testimonials from "@/components/Testimonials";
 import FinalCTA from "@/components/FinalCTA";
 import Footer from "@/components/Footer";
@@ -143,6 +146,12 @@ export default function Home() {
           <ProductShowcase />
           {/* Authentic Kitchen Principles */}
           <WhyUs />
+          {/* Trust & Shopping Assurance */}
+          <TrustAssuranceStrip />
+          {/* Social Media Trust Section */}
+          <SocialMediaTrustSection />
+          {/* Instagram Reels & YouTube Videos */}
+          <VideoGallerySection />
           {/* Section I: Cooking Inspiration & Verified Customer Feedback */}
           <Testimonials />
           {/* Section J: Final CTA */}

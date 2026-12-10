@@ -2,9 +2,9 @@
 
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import Image from "next/image";
-import { AdminProduct, fetchAdminInventory, updateAdminProduct } from "@/lib/admin-api";
+import { AdminProduct, fetchAdminInventory, updateAdminProduct, deleteAdminProduct, deactivateAdminProduct } from "@/lib/admin-api";
 import { useAdmin } from "@/components/admin/AdminShell";
-import { Search, Package, Pencil, X, RefreshCw, AlertCircle, CheckCircle2 } from "lucide-react";
+import { Search, Package, Pencil, Trash2, X, RefreshCw, AlertCircle, CheckCircle2 } from "lucide-react";
 
 export default function AdminProductsPage() {
   const { registerRefreshHandler } = useAdmin();
@@ -12,6 +12,10 @@ export default function AdminProductsPage() {
   const [search, setSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("all");
   const [editingProduct, setEditingProduct] = useState<AdminProduct | null>(null);
+  const [deletingProduct, setDeletingProduct] = useState<AdminProduct | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [hasOrderHistory, setHasOrderHistory] = useState(false);
   const [saving, setSaving] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
@@ -63,6 +67,51 @@ export default function AdminProductsPage() {
       setSaveError(err instanceof Error ? err.message : "Failed to save product");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDeleteProduct = async () => {
+    if (!deletingProduct) return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      const res = await deleteAdminProduct(deletingProduct.id);
+      if (!res.success) {
+        setDeleteError(res.error || "Failed to delete product.");
+        setHasOrderHistory(Boolean(res.hasOrderHistory));
+        return;
+      }
+      const deletedName = deletingProduct.name;
+      setDeletingProduct(null);
+      setHasOrderHistory(false);
+      await fetchProducts(false);
+      setSyncSuccess(`Deleted "${deletedName}" from Google Sheets.`);
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : "Failed to delete product.");
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const handleDeactivateProduct = async () => {
+    if (!deletingProduct) return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      const res = await deactivateAdminProduct(deletingProduct.id);
+      if (!res.success) {
+        setDeleteError(res.error || "Failed to deactivate product.");
+        return;
+      }
+      const deactivatedName = deletingProduct.name;
+      setDeletingProduct(null);
+      setHasOrderHistory(false);
+      await fetchProducts(false);
+      setSyncSuccess(`Deactivated "${deactivatedName}" (Active = FALSE) in Google Sheets.`);
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : "Failed to deactivate product.");
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -205,14 +254,29 @@ export default function AdminProductsPage() {
                     </span>
                   </td>
                   <td className="px-4 py-3 text-right">
-                    <button
-                      type="button"
-                      onClick={() => setEditingProduct({ ...p })}
-                      className="inline-flex items-center gap-1 rounded-lg border border-[#E8E2D8] bg-[#FAF8F5] px-2.5 py-1 text-[11px] font-semibold text-[#0C2B1C] hover:border-[#D4A373] hover:bg-[#F3EFE6] transition-colors"
-                    >
-                      <Pencil size={12} />
-                      Edit
-                    </button>
+                    <div className="inline-flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setEditingProduct({ ...p })}
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#E8E2D8] bg-[#FAF8F5] px-2.5 py-1 text-[11px] font-semibold text-[#0C2B1C] hover:border-[#D4A373] hover:bg-[#F3EFE6] transition-colors"
+                      >
+                        <Pencil size={12} />
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDeletingProduct(p);
+                          setDeleteError(null);
+                          setHasOrderHistory(false);
+                        }}
+                        title="Delete product"
+                        className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50/70 px-2 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-100 transition-colors"
+                      >
+                        <Trash2 size={12} />
+                        Delete
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -347,6 +411,80 @@ export default function AdminProductsPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Confirmation Modal */}
+      {deletingProduct && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-md rounded-2xl border border-[#E8E2D8] bg-white p-5 shadow-xl">
+            <div className="mb-4 flex items-center justify-between border-b border-[#E8E2D8] pb-3">
+              <h3 className="font-serif text-base font-bold text-rose-800">Delete Product</h3>
+              <button
+                type="button"
+                onClick={() => setDeletingProduct(null)}
+                className="rounded-lg p-1 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="mb-4 flex items-center gap-3 rounded-xl border border-[#E8E2D8] bg-[#FAF8F5] p-3">
+              <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-lg border border-neutral-200 bg-white">
+                {deletingProduct.image ? (
+                  <Image src={deletingProduct.image} alt={deletingProduct.name} fill className="object-cover" sizes="48px" />
+                ) : (
+                  <div className="flex h-full w-full items-center justify-center text-neutral-400">
+                    <Package size={18} />
+                  </div>
+                )}
+              </div>
+              <div>
+                <p className="text-sm font-bold text-neutral-900">{deletingProduct.name}</p>
+                <p className="font-mono text-[11px] text-neutral-500">{deletingProduct.id}</p>
+              </div>
+            </div>
+
+            <p className="mb-4 text-xs text-neutral-700">
+              Are you sure you want to delete this product?
+            </p>
+
+            {deleteError && (
+              <div className="mb-4 flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+                <AlertCircle size={14} className="mt-0.5 shrink-0" />
+                <span>{deleteError}</span>
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeletingProduct(null)}
+                className="rounded-lg border border-[#E8E2D8] px-4 py-2 text-xs font-semibold text-neutral-600 hover:bg-neutral-50"
+              >
+                Cancel
+              </button>
+              {hasOrderHistory ? (
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={handleDeactivateProduct}
+                  className="rounded-lg bg-amber-700 px-4 py-2 text-xs font-semibold text-white hover:bg-amber-800 disabled:opacity-50"
+                >
+                  {deleting ? "Deactivating..." : "Deactivate Product"}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={handleDeleteProduct}
+                  className="rounded-lg bg-rose-700 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-800 disabled:opacity-50"
+                >
+                  {deleting ? "Deleting..." : "Delete Product"}
+                </button>
+              )}
+            </div>
           </div>
         </div>
       )}

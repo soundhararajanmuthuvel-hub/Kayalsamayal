@@ -464,6 +464,44 @@ export async function updateAdminProduct(
   }
 }
 
+async function sendProductStatusRequest(
+  method: "DELETE" | "PATCH",
+  productId: string
+): Promise<{ success: boolean; hasOrderHistory?: boolean; message?: string; error?: string }> {
+  const cleanId = String(productId || "").trim();
+  if (!cleanId) return { success: false, error: "Product ID is required." };
+
+  try {
+    const res = await fetch("/api/admin/products", {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ productId: cleanId }),
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data || data.success === false) {
+      return {
+        success: false,
+        hasOrderHistory: Boolean(data?.hasOrderHistory),
+        error: data?.error || `Operation failed (HTTP ${res.status}).`,
+      };
+    }
+    return { success: true, message: data.message };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Network error.",
+    };
+  }
+}
+
+export function deleteAdminProduct(productId: string) {
+  return sendProductStatusRequest("DELETE", productId);
+}
+
+export function deactivateAdminProduct(productId: string) {
+  return sendProductStatusRequest("PATCH", productId);
+}
+
 // ── GET COUPONS (Canonical A–N Schema) ─────────────────────────────────────────
 
 export async function fetchAdminCoupons(): Promise<{ success: boolean; coupons: AdminCoupon[] }> {

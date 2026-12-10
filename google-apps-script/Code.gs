@@ -1083,6 +1083,12 @@ function doPost(e) {
       if (action === "admin_update_product") {
         return jsonResponse(adminUpdateProductHandler(ssAdmin, payload));
       }
+      if (action === "admin_delete_product") {
+        return jsonResponse(adminDeleteProductHandler(ssAdmin, payload));
+      }
+      if (action === "admin_deactivate_product") {
+        return jsonResponse(adminDeactivateProductHandler(ssAdmin, payload));
+      }
       if (action === "admin_get_customers") {
         return jsonResponse(adminGetCustomersHandler(ssAdmin));
       }
@@ -2407,6 +2413,85 @@ function adminUpdateProductHandler(ss, payload) {
   if (payload.active !== undefined) setCol("Active", Boolean(payload.active));
 
   return { success: true, message: "Product updated: " + productId };
+}
+
+function adminDeleteProductHandler(ss, payload) {
+  var sheet = ss.getSheetByName("Products") || ss.getSheetByName("products_export") || ss.getSheetByName("products");
+  if (!sheet) return { success: false, error: "Products sheet not found" };
+
+  var productId = String(payload.productId || payload.id || "").trim();
+  if (!productId) return { success: false, error: "Product ID is required" };
+
+  var data = sheet.getDataRange().getValues();
+  if (data.length < 2) return { success: false, error: "Products sheet is empty" };
+
+  var headers = data[0].map(function(h) { return String(h).trim(); });
+  var idCol = headers.indexOf("Product ID");
+  if (idCol === -1) idCol = 0;
+  var nameCol = headers.indexOf("Product Name");
+
+  var targetRow = -1;
+  var productName = "";
+  for (var r = 1; r < data.length; r++) {
+    if (String(data[r][idCol] || "").trim().toLowerCase() === productId.toLowerCase()) {
+      targetRow = r + 1;
+      productName = nameCol !== -1 ? String(data[r][nameCol] || "").trim() : "";
+      break;
+    }
+  }
+
+  if (targetRow === -1) {
+    return { success: false, error: "Product not found: " + productId };
+  }
+
+  // Check Orders sheet for historical references
+  var ordersSheet = ss.getSheetByName("Orders");
+  if (ordersSheet && ordersSheet.getLastRow() > 1) {
+    var oMap = getOrdersHeaderMap(ordersSheet);
+    var notesCol = oMap["items/notes"] !== undefined ? oMap["items/notes"] : 10;
+    var oData = ordersSheet.getRange(2, 1, ordersSheet.getLastRow() - 1, ordersSheet.getLastColumn()).getValues();
+    var qId = productId.toLowerCase();
+    var qName = productName.toLowerCase();
+    for (var o = 0; o < oData.length; o++) {
+      var notes = String(oData[o][notesCol] || "").toLowerCase();
+      if ((qId && notes.indexOf(qId) !== -1) || (qName && notes.indexOf(qName) !== -1)) {
+        return {
+          success: false,
+          hasOrderHistory: true,
+          error: "This product has existing order history and cannot be permanently deleted. Deactivate it instead."
+        };
+      }
+    }
+  }
+
+  sheet.deleteRow(targetRow);
+  return { success: true, message: "Product deleted: " + productId };
+}
+
+function adminDeactivateProductHandler(ss, payload) {
+  var sheet = ss.getSheetByName("Products") || ss.getSheetByName("products_export") || ss.getSheetByName("products");
+  if (!sheet) return { success: false, error: "Products sheet not found" };
+
+  var productId = String(payload.productId || payload.id || "").trim();
+  if (!productId) return { success: false, error: "Product ID is required" };
+
+  var data = sheet.getDataRange().getValues();
+  if (data.length < 2) return { success: false, error: "Products sheet is empty" };
+
+  var headers = data[0].map(function(h) { return String(h).trim(); });
+  var idCol = headers.indexOf("Product ID");
+  if (idCol === -1) idCol = 0;
+  var activeCol = headers.indexOf("Active");
+  if (activeCol === -1) return { success: false, error: "Active column not found in Products sheet" };
+
+  for (var r = 1; r < data.length; r++) {
+    if (String(data[r][idCol] || "").trim().toLowerCase() === productId.toLowerCase()) {
+      sheet.getRange(r + 1, activeCol + 1).setValue(false);
+      return { success: true, message: "Product deactivated: " + productId };
+    }
+  }
+
+  return { success: false, error: "Product not found: " + productId };
 }
 
 function adminUpdateStockHandler(ss, payload) {

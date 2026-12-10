@@ -10,6 +10,15 @@ export default function AdminSettingsPage() {
   const [freeShippingThreshold, setFreeShippingThreshold] = useState(500);
   const [businessName, setBusinessName] = useState("Kayal Samayal");
   const [whatsappNumber, setWhatsappNumber] = useState("+91 9003860616");
+  const [instagramUrl, setInstagramUrl] = useState("");
+  const [instagramHandle, setInstagramHandle] = useState("@kayalsamayal");
+  const [instagramFollowers, setInstagramFollowers] = useState("");
+  const [youtubeUrl, setYoutubeUrl] = useState("");
+  const [youtubeHandle, setYoutubeHandle] = useState("Kayal Samayal");
+  const [youtubeSubscribers, setYoutubeSubscribers] = useState("");
+  const [instagramPostsJson, setInstagramPostsJson] = useState("");
+  const [youtubeVideosJson, setYoutubeVideosJson] = useState("");
+  const [socialVideosJson, setSocialVideosJson] = useState("");
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -27,6 +36,15 @@ export default function AdminSettingsPage() {
           setFreeShippingThreshold(Number(s.free_shipping_threshold) || 500);
           if (s.business_name) setBusinessName(String(s.business_name));
           if (s.whatsapp_number) setWhatsappNumber(String(s.whatsapp_number));
+          if (s.instagram_url) setInstagramUrl(String(s.instagram_url));
+          if (s.instagram_handle) setInstagramHandle(String(s.instagram_handle));
+          if (s.instagram_followers) setInstagramFollowers(String(s.instagram_followers));
+          if (s.youtube_url) setYoutubeUrl(String(s.youtube_url));
+          if (s.youtube_handle) setYoutubeHandle(String(s.youtube_handle));
+          if (s.youtube_subscribers) setYoutubeSubscribers(String(s.youtube_subscribers));
+          if (s.instagram_posts) setInstagramPostsJson(String(s.instagram_posts));
+          if (s.youtube_videos) setYoutubeVideosJson(String(s.youtube_videos));
+          if (s.social_videos) setSocialVideosJson(String(s.social_videos));
         }
       })
       .finally(() => {
@@ -50,6 +68,15 @@ export default function AdminSettingsPage() {
         free_shipping_threshold: String(freeShippingThreshold),
         business_name: businessName,
         whatsapp_number: whatsappNumber,
+        instagram_url: instagramUrl.trim(),
+        instagram_handle: instagramHandle.trim(),
+        instagram_followers: instagramFollowers.trim(),
+        youtube_url: youtubeUrl.trim(),
+        youtube_handle: youtubeHandle.trim(),
+        youtube_subscribers: youtubeSubscribers.trim(),
+        instagram_posts: instagramPostsJson.trim(),
+        youtube_videos: youtubeVideosJson.trim(),
+        social_videos: socialVideosJson.trim(),
       };
 
       const data = await saveAdminSettings(payload);
@@ -169,6 +196,121 @@ export default function AdminSettingsPage() {
               value={whatsappNumber}
               onChange={(e) => setWhatsappNumber(e.target.value)}
               className="w-full rounded-lg border border-[#E8E2D8] bg-[#FAF8F5] py-2 px-3 text-xs focus:border-[#D4A373] focus:outline-hidden"
+            />
+          </div>
+        </div>
+
+        {/* Social Media & Video Gallery */}
+        <div className="space-y-4 border-t border-[#E8E2D8] pt-4">
+          <h3 className="font-serif text-sm font-bold text-[#0C2B1C]">
+            Social Media & Video Gallery
+          </h3>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-neutral-700 mb-1">
+                Instagram Profile URL
+              </label>
+              <input
+                type="url"
+                placeholder="https://www.instagram.com/kayalsamayal"
+                value={instagramUrl}
+                onChange={(e) => setInstagramUrl(e.target.value)}
+                className="w-full rounded-lg border border-[#E8E2D8] bg-[#FAF8F5] py-2 px-3 text-xs focus:border-[#D4A373] focus:outline-hidden"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-neutral-700 mb-1">
+                Instagram Handle & Verified Followers (Optional)
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  placeholder="@kayalsamayal"
+                  value={instagramHandle}
+                  onChange={(e) => setInstagramHandle(e.target.value)}
+                  className="w-full rounded-lg border border-[#E8E2D8] bg-[#FAF8F5] py-2 px-3 text-xs focus:border-[#D4A373] focus:outline-hidden"
+                />
+                <input
+                  type="text"
+                  placeholder="e.g. 12.5K"
+                  value={instagramFollowers}
+                  onChange={(e) => setInstagramFollowers(e.target.value)}
+                  className="w-full rounded-lg border border-[#E8E2D8] bg-[#FAF8F5] py-2 px-3 text-xs focus:border-[#D4A373] focus:outline-hidden"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-neutral-700 mb-1">
+                YouTube Channel URL
+              </label>
+              <input
+                type="url"
+                placeholder="https://www.youtube.com/@kayalsamayal"
+                value={youtubeUrl}
+                onChange={(e) => setYoutubeUrl(e.target.value)}
+                className="w-full rounded-lg border border-[#E8E2D8] bg-[#FAF8F5] py-2 px-3 text-xs focus:border-[#D4A373] focus:outline-hidden"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-neutral-700 mb-1">
+                YouTube Name & Verified Subscribers (Optional)
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  placeholder="Kayal Samayal"
+                  value={youtubeHandle}
+                  onChange={(e) => setYoutubeHandle(e.target.value)}
+                  className="w-full rounded-lg border border-[#E8E2D8] bg-[#FAF8F5] py-2 px-3 text-xs focus:border-[#D4A373] focus:outline-hidden"
+                />
+                <input
+                  type="text"
+                  placeholder="e.g. 50K"
+                  value={youtubeSubscribers}
+                  onChange={(e) => setYoutubeSubscribers(e.target.value)}
+                  className="w-full rounded-lg border border-[#E8E2D8] bg-[#FAF8F5] py-2 px-3 text-xs focus:border-[#D4A373] focus:outline-hidden"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-neutral-700 mb-1">
+                Instagram Posts JSON (&#123;url, thumbnail, caption&#125;)
+              </label>
+              <textarea
+                rows={3}
+                placeholder='[{"url":"https://www.instagram.com/p/...","thumbnail":"https://...","caption":"..."}]'
+                value={instagramPostsJson}
+                onChange={(e) => setInstagramPostsJson(e.target.value)}
+                className="w-full rounded-lg border border-[#E8E2D8] bg-[#FAF8F5] py-2 px-3 font-mono text-[11px] focus:border-[#D4A373] focus:outline-hidden"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-neutral-700 mb-1">
+                YouTube Videos JSON (&#123;url, thumbnail, title&#125;)
+              </label>
+              <textarea
+                rows={3}
+                placeholder='[{"url":"https://www.youtube.com/watch?v=...","thumbnail":"https://i.ytimg.com/vi/.../hqdefault.jpg","title":"..."}]'
+                value={youtubeVideosJson}
+                onChange={(e) => setYoutubeVideosJson(e.target.value)}
+                className="w-full rounded-lg border border-[#E8E2D8] bg-[#FAF8F5] py-2 px-3 font-mono text-[11px] focus:border-[#D4A373] focus:outline-hidden"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-neutral-700 mb-1">
+              Video Gallery JSON (Optional — array of &#123;id, title, platform, url, thumbnail&#125;)
+            </label>
+            <textarea
+              rows={3}
+              placeholder='[{"id":"v1","title":"Kayal Curry Masala","platform":"youtube","url":"https://youtube.com/...","thumbnail":"/assets/kayal-curry-masala-pack.webp"}]'
+              value={socialVideosJson}
+              onChange={(e) => setSocialVideosJson(e.target.value)}
+              className="w-full rounded-lg border border-[#E8E2D8] bg-[#FAF8F5] py-2 px-3 font-mono text-[11px] focus:border-[#D4A373] focus:outline-hidden"
             />
           </div>
         </div>
