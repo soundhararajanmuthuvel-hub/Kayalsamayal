@@ -59,6 +59,8 @@ export interface AdminProduct {
   stock: number;
   tier?: string;
   image?: string | null;
+  description?: string;
+  highlights?: string;
   active: boolean;
 }
 
@@ -285,50 +287,102 @@ export async function updateAdminOrderStatus(
 
 // ── GET INVENTORY (Catalog + Sheet) ───────────────────────────────────────────
 
-export async function fetchAdminInventory(): Promise<{ success: boolean; products: AdminProduct[]; error?: string }> {
-  if (API_URL) {
-    try {
-      const res = await fetch(`${API_URL}?action=products`, {
-        method: "GET",
-        headers: { Accept: "application/json" },
-        cache: "no-store",
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.success && Array.isArray(data.data) && data.data.length > 0) {
-          const mapped: AdminProduct[] = data.data.map((p: Record<string, unknown>) => ({
-            id: String(p["Product ID"] || p["id"] || ""),
-            name: String(p["Product Name"] || p["name"] || ""),
-            category: String(p["Category"] || p["category"] || "Traditional Masalas"),
-            price: Number(p["Price"] || p["price"] || 180),
-            mrp: Number(p["MRP"] || p["mrp"] || 220),
-            gst: Number(p["GST"] || p["gst"] || 0.05),
-            stock: Number(p["Stock"] || p["stock"] || 50),
-            tier: String(p["Tier"] || p["tier"] || "regular"),
-            image: (p["Image"] || p["image"] || null) as string | null,
-            active: p["Active"] !== false && String(p["Active"]).toLowerCase() !== "false",
-          }));
-          return { success: true, products: mapped };
-        }
-      }
-    } catch (err) {
-      console.warn("Google Sheet product fetch failed, using local catalog", err);
-    }
+export async function fetchAdminInventory(): Promise<{
+  success: boolean;
+  products: AdminProduct[];
+  syncedAt?: string;
+  isLive?: boolean;
+  error?: string;
+}> {
+  if (!API_URL) {
+    return {
+      success: false,
+      products: [],
+      isLive: false,
+      error: "Google Apps Script API URL is not configured.",
+    };
   }
 
-  const catalogMapped: AdminProduct[] = localProducts.map((p) => ({
-    id: p.id,
-    name: p.name,
-    category: p.category,
-    price: p.price || 180,
-    mrp: p.mrp || 220,
-    gst: p.gst || 0.05,
-    stock: p.stock !== undefined ? p.stock : 50,
-    tier: p.tier,
-    image: p.image,
-    active: p.active !== false,
-  }));
-  return { success: true, products: catalogMapped };
+  try {
+    const res = await fetch(`${API_URL}?action=products`, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+    });
+
+    if (!res.ok) {
+      return {
+        success: false,
+        products: [],
+        isLive: false,
+        error: `Google Sheets API returned HTTP ${res.status}`,
+      };
+    }
+
+    const data = await res.json();
+    if (!data?.success || !Array.isArray(data.data)) {
+      return {
+        success: false,
+        products: [],
+        isLive: false,
+        error: data?.error || "Invalid product response from Google Sheets.",
+      };
+    }
+
+    const seenIds = new Set<string>();
+    const mapped: AdminProduct[] = [];
+
+    for (const p of data.data as Record<string, unknown>[]) {
+      const id = String(p["Product ID"] ?? p["productId"] ?? p["id"] ?? "").trim();
+      if (!id || seenIds.has(id)) continue;
+      seenIds.add(id);
+
+      const rawPrice = p["Price"] ?? p["price"];
+      const rawMrp = p["MRP"] ?? p["mrp"];
+      const rawGst = p["GST"] ?? p["gst"];
+      const rawStock = p["Stock"] ?? p["stock"];
+      const rawActive = p["Active"] ?? p["active"];
+
+      mapped.push({
+        id,
+        name: String(p["Product Name"] ?? p["name"] ?? "").trim(),
+        category: String(p["Category"] ?? p["category"] ?? "").trim(),
+        tier: String(p["Tier"] ?? p["tier"] ?? "regular").trim(),
+        price: rawPrice !== undefined && rawPrice !== "" ? Number(rawPrice) : 0,
+        mrp: rawMrp !== undefined && rawMrp !== "" ? Number(rawMrp) : 0,
+        gst: rawGst !== undefined && rawGst !== "" ? Number(rawGst) : 0,
+        stock: rawStock !== undefined && rawStock !== "" ? Number(rawStock) : 0,
+        image: (p["Image"] ?? p["image"] ?? null) as string | null,
+        description: String(p["Description"] ?? p["description"] ?? ""),
+        highlights:
+          typeof p["Highlights"] === "string"
+            ? p["Highlights"]
+            : p["Highlights"] != null
+            ? JSON.stringify(p["Highlights"])
+            : "",
+        active:
+          rawActive === true ||
+          String(rawActive).trim().toLowerCase() === "true" ||
+          rawActive === 1 ||
+          String(rawActive).trim().toLowerCase() === "yes",
+      });
+    }
+
+    return {
+      success: true,
+      products: mapped,
+      syncedAt: new Date().toISOString(),
+      isLive: true,
+    };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Failed to fetch products from Google Sheets.";
+    return {
+      success: false,
+      products: [],
+      isLive: false,
+      error: message,
+    };
+  }
 }
 
 // ── UPDATE STOCK ──────────────────────────────────────────────────────────────
@@ -356,6 +410,58 @@ export async function updateAdminStock(
     }
   }
   return { success: true, message: `Stock for ${productId} updated to ${stock}` };
+}
+
+export async function updateAdminProduct(
+  product: Partial<AdminProduct> & { id: string }
+): Promise<{ success: boolean; message?: string; error?: string }> {
+  const cleanId = String(product.id || "").trim();
+  if (!cleanId) {
+    return { success: false, error: "Product ID is required." };
+  }
+
+  const price = Number(product.price);
+  const mrp = Number(product.mrp);
+  const stock = Number(product.stock);
+  const gst = product.gst !== undefined ? Number(product.gst) : 0;
+
+  if (!Number.isFinite(price) || price < 0 || !Number.isFinite(mrp) || mrp < 0 || !Number.isFinite(stock) || stock < 0) {
+    return { success: false, error: "Price, MRP, and Stock must be valid non-negative numbers." };
+  }
+
+  try {
+    const res = await fetch("/api/admin/products", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        productId: cleanId,
+        name: product.name,
+        category: product.category,
+        tier: product.tier,
+        price,
+        mrp,
+        gst,
+        stock,
+        image: product.image,
+        description: product.description,
+        highlights: product.highlights,
+        active: product.active,
+      }),
+    });
+
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data || data.success === false) {
+      return {
+        success: false,
+        error: data?.error || `Failed to save product (HTTP ${res.status}).`,
+      };
+    }
+
+    return { success: true, message: data.message || `Product ${cleanId} updated` };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Network error while saving product.";
+    return { success: false, error: message };
+  }
 }
 
 // ── GET COUPONS (Canonical A–N Schema) ─────────────────────────────────────────

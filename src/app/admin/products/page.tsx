@@ -1,44 +1,75 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import Image from "next/image";
-import { AdminProduct, fetchAdminInventory } from "@/lib/admin-api";
+import { AdminProduct, fetchAdminInventory, updateAdminProduct } from "@/lib/admin-api";
 import { useAdmin } from "@/components/admin/AdminShell";
-import { Search, Package } from "lucide-react";
+import { Search, Package, Pencil, X, RefreshCw, AlertCircle, CheckCircle2 } from "lucide-react";
 
 export default function AdminProductsPage() {
   const { registerRefreshHandler } = useAdmin();
   const [products, setProducts] = useState<AdminProduct[]>([]);
   const [search, setSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("all");
+  const [editingProduct, setEditingProduct] = useState<AdminProduct | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [syncSuccess, setSyncSuccess] = useState<string | null>(null);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const inFlightRef = useRef(false);
 
-  const fetchProducts = useCallback(async () => {
+  const fetchProducts = useCallback(async (isManual = false) => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
+    setSyncing(true);
+    setSyncError(null);
+    if (isManual) setSyncSuccess(null);
     try {
       const data = await fetchAdminInventory();
       if (data.success) {
         setProducts(data.products || []);
+        const ts = data.syncedAt ? new Date(data.syncedAt).toLocaleTimeString() : new Date().toLocaleTimeString();
+        setLastSyncedAt(ts);
+        if (isManual) {
+          setSyncSuccess(`Synced ${data.products.length} products from Google Sheets at ${ts}`);
+        }
+      } else {
+        setSyncError(data.error || "Failed to sync products from Google Sheets.");
       }
     } catch (e) {
-      console.error("Failed to load products", e);
+      setSyncError(e instanceof Error ? e.message : "Failed to load products");
+    } finally {
+      setSyncing(false);
+      inFlightRef.current = false;
     }
   }, []);
 
-  useEffect(() => {
-    let active = true;
-    fetchAdminInventory()
-      .then((data) => {
-        if (!active) return;
-        if (data.success) {
-          setProducts(data.products || []);
-        }
-      })
-      .catch((e) => {
-        console.error("Failed to load products", e);
-      });
+  const handleSaveProduct = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingProduct) return;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      const res = await updateAdminProduct(editingProduct);
+      if (!res.success) {
+        setSaveError(res.error || "Failed to save product.");
+        return;
+      }
+      setEditingProduct(null);
+      await fetchProducts(false);
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : "Failed to save product");
+    } finally {
+      setSaving(false);
+    }
+  };
 
-    const unregister = registerRefreshHandler(fetchProducts);
+  useEffect(() => {
+    fetchProducts(false);
+    const unregister = registerRefreshHandler(() => fetchProducts(false));
     return () => {
-      active = false;
       unregister();
     };
   }, [fetchProducts, registerRefreshHandler]);
@@ -62,10 +93,34 @@ export default function AdminProductsPage() {
             Product Catalog ({filteredProducts.length})
           </h2>
           <p className="text-xs text-neutral-500">
-            Products & pricing synced with catalog and Google Sheets
+            Products & pricing synced with Google Sheets
+            {lastSyncedAt ? ` · Last synced: ${lastSyncedAt}` : ""}
           </p>
         </div>
+        <button
+          type="button"
+          onClick={() => fetchProducts(true)}
+          disabled={syncing}
+          className="inline-flex items-center gap-1.5 rounded-lg bg-[#0C2B1C] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#143d29] disabled:opacity-50"
+        >
+          <RefreshCw size={13} className={syncing ? "animate-spin" : ""} />
+          {syncing ? "Syncing..." : "Sync Sheet"}
+        </button>
       </div>
+
+      {syncError && (
+        <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+          <AlertCircle size={14} className="shrink-0" />
+          <span>{syncError}</span>
+        </div>
+      )}
+
+      {syncSuccess && (
+        <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+          <CheckCircle2 size={14} className="shrink-0" />
+          <span>{syncSuccess}</span>
+        </div>
+      )}
 
       {/* Filter toolbar */}
       <div className="flex flex-col sm:flex-row gap-3 rounded-xl border border-[#E8E2D8] bg-white p-3 shadow-2xs">
@@ -104,6 +159,7 @@ export default function AdminProductsPage() {
                 <th className="px-4 py-3">MRP</th>
                 <th className="px-4 py-3">Stock</th>
                 <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E8E2D8]">
@@ -148,12 +204,152 @@ export default function AdminProductsPage() {
                       {p.active ? "Active" : "Inactive"}
                     </span>
                   </td>
+                  <td className="px-4 py-3 text-right">
+                    <button
+                      type="button"
+                      onClick={() => setEditingProduct({ ...p })}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#E8E2D8] bg-[#FAF8F5] px-2.5 py-1 text-[11px] font-semibold text-[#0C2B1C] hover:border-[#D4A373] hover:bg-[#F3EFE6] transition-colors"
+                    >
+                      <Pencil size={12} />
+                      Edit
+                    </button>
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       </div>
+
+      {/* Edit Product Modal */}
+      {editingProduct && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-md rounded-2xl border border-[#E8E2D8] bg-white p-5 shadow-xl">
+            <div className="mb-4 flex items-center justify-between border-b border-[#E8E2D8] pb-3">
+              <div>
+                <h3 className="font-serif text-base font-bold text-[#0C2B1C]">Edit Product</h3>
+                <p className="font-mono text-[10px] text-neutral-400">{editingProduct.id}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingProduct(null)}
+                className="rounded-lg p-1 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveProduct} className="space-y-3 text-xs">
+              {saveError && (
+                <div className="flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-rose-800">
+                  <AlertCircle size={14} className="shrink-0" />
+                  <span>{saveError}</span>
+                </div>
+              )}
+              <div>
+                <label className="mb-1 block font-semibold text-neutral-700">Product Name</label>
+                <input
+                  type="text"
+                  required
+                  value={editingProduct.name}
+                  onChange={(e) => setEditingProduct({ ...editingProduct, name: e.target.value })}
+                  className="w-full rounded-lg border border-[#E8E2D8] bg-[#FAF8F5] px-3 py-2 focus:border-[#D4A373] focus:outline-hidden"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block font-semibold text-neutral-700">Category</label>
+                  <input
+                    type="text"
+                    required
+                    value={editingProduct.category}
+                    onChange={(e) => setEditingProduct({ ...editingProduct, category: e.target.value })}
+                    className="w-full rounded-lg border border-[#E8E2D8] bg-[#FAF8F5] px-3 py-2 focus:border-[#D4A373] focus:outline-hidden"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block font-semibold text-neutral-700">Tier</label>
+                  <select
+                    value={editingProduct.tier || "regular"}
+                    onChange={(e) => setEditingProduct({ ...editingProduct, tier: e.target.value })}
+                    className="w-full rounded-lg border border-[#E8E2D8] bg-[#FAF8F5] px-3 py-2 focus:border-[#D4A373] focus:outline-hidden"
+                  >
+                    <option value="regular">Regular</option>
+                    <option value="premium">Premium</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="mb-1 block font-semibold text-neutral-700">Selling Price (₹)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    required
+                    value={editingProduct.price}
+                    onChange={(e) => setEditingProduct({ ...editingProduct, price: Number(e.target.value) })}
+                    className="w-full rounded-lg border border-[#E8E2D8] bg-[#FAF8F5] px-3 py-2 focus:border-[#D4A373] focus:outline-hidden"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block font-semibold text-neutral-700">MRP (₹)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    required
+                    value={editingProduct.mrp}
+                    onChange={(e) => setEditingProduct({ ...editingProduct, mrp: Number(e.target.value) })}
+                    className="w-full rounded-lg border border-[#E8E2D8] bg-[#FAF8F5] px-3 py-2 focus:border-[#D4A373] focus:outline-hidden"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block font-semibold text-neutral-700">Stock</label>
+                  <input
+                    type="number"
+                    min="0"
+                    required
+                    value={editingProduct.stock}
+                    onChange={(e) => setEditingProduct({ ...editingProduct, stock: Number(e.target.value) })}
+                    className="w-full rounded-lg border border-[#E8E2D8] bg-[#FAF8F5] px-3 py-2 focus:border-[#D4A373] focus:outline-hidden"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between rounded-lg border border-[#E8E2D8] bg-[#FAF8F5] px-3 py-2">
+                <span className="font-semibold text-neutral-700">Active Status</span>
+                <label className="inline-flex cursor-pointer items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={editingProduct.active}
+                    onChange={(e) => setEditingProduct({ ...editingProduct, active: e.target.checked })}
+                    className="h-4 w-4 accent-[#0C2B1C]"
+                  />
+                  <span className="text-neutral-600">{editingProduct.active ? "Active" : "Inactive"}</span>
+                </label>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingProduct(null)}
+                  className="rounded-lg border border-[#E8E2D8] px-4 py-2 font-semibold text-neutral-600 hover:bg-neutral-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="rounded-lg bg-[#0C2B1C] px-4 py-2 font-semibold text-white hover:bg-[#143d29] disabled:opacity-50"
+                >
+                  {saving ? "Saving..." : "Save Changes"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -1080,6 +1080,9 @@ function doPost(e) {
       if (action === "admin_update_stock") {
         return jsonResponse(adminUpdateStockHandler(ssAdmin, payload));
       }
+      if (action === "admin_update_product") {
+        return jsonResponse(adminUpdateProductHandler(ssAdmin, payload));
+      }
       if (action === "admin_get_customers") {
         return jsonResponse(adminGetCustomersHandler(ssAdmin));
       }
@@ -2357,6 +2360,55 @@ function adminGetInventoryHandler(ss) {
 /**
  * Admin: Updates product stock with audit log.
  */
+function adminUpdateProductHandler(ss, payload) {
+  var sheet = ss.getSheetByName("Products") || ss.getSheetByName("products_export") || ss.getSheetByName("products");
+  if (!sheet) return { success: false, error: "Products sheet not found" };
+
+  var productId = String(payload.productId || payload.id || "").trim();
+  if (!productId) return { success: false, error: "Product ID is required" };
+
+  var data = sheet.getDataRange().getValues();
+  if (data.length < 2) return { success: false, error: "Products sheet is empty" };
+
+  var headers = data[0].map(function(h) { return String(h).trim(); });
+  var idCol = headers.indexOf("Product ID");
+  if (idCol === -1) idCol = 0;
+
+  var targetRow = -1;
+  for (var r = 1; r < data.length; r++) {
+    if (String(data[r][idCol] || "").trim().toLowerCase() === productId.toLowerCase()) {
+      targetRow = r + 1;
+      break;
+    }
+  }
+
+  if (targetRow === -1) {
+    return { success: false, error: "Product not found: " + productId };
+  }
+
+  function setCol(headerName, val) {
+    if (val === undefined) return;
+    var colIdx = headers.indexOf(headerName);
+    if (colIdx !== -1) {
+      sheet.getRange(targetRow, colIdx + 1).setValue(val);
+    }
+  }
+
+  setCol("Product Name", payload.name);
+  setCol("Category", payload.category);
+  setCol("Tier", payload.tier);
+  if (payload.price !== undefined) setCol("Price", Number(payload.price));
+  if (payload.mrp !== undefined) setCol("MRP", Number(payload.mrp));
+  if (payload.gst !== undefined) setCol("GST", Number(payload.gst));
+  if (payload.stock !== undefined) setCol("Stock", Number(payload.stock));
+  if (payload.image !== undefined && payload.image !== null) setCol("Image", payload.image);
+  if (payload.description !== undefined) setCol("Description", payload.description);
+  if (payload.highlights !== undefined) setCol("Highlights", payload.highlights);
+  if (payload.active !== undefined) setCol("Active", Boolean(payload.active));
+
+  return { success: true, message: "Product updated: " + productId };
+}
+
 function adminUpdateStockHandler(ss, payload) {
   try {
     var productId = String(payload.productId || "").trim();
