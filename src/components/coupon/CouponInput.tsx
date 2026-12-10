@@ -64,10 +64,10 @@ export function CouponInput({
   return (
     <div className="space-y-3">
       <form onSubmit={handleSubmit} className="space-y-2.5">
-        <div className="flex flex-col sm:flex-row gap-2">
-          {/* Input field */}
-          <div className="relative flex-1">
-            <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-muted-foreground">
+        <div className="space-y-2.5">
+          {/* Full-width Input field */}
+          <div className="relative w-full">
+            <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-muted-foreground">
               <Tag className="h-4 w-4" />
             </div>
             <input
@@ -75,38 +75,41 @@ export function CouponInput({
               name="couponCode"
               type="text"
               value={code}
-              onChange={handleInputChange}
+              onChange={(e) => {
+                setCode(e.target.value.toUpperCase());
+                setFormatError(null);
+              }}
               disabled={isLoading}
               maxLength={30}
               autoComplete="off"
               autoCorrect="off"
               autoCapitalize="characters"
               spellCheck={false}
-              placeholder="e.g. SAVE10"
+              placeholder="Enter coupon code"
               aria-label="Enter coupon code"
               aria-invalid={!!displayError}
               aria-describedby={displayError ? "coupon-error-desc" : undefined}
-              className={`w-full pl-9 pr-8 py-2.5 rounded-xl border text-xs sm:text-sm font-mono font-bold uppercase tracking-wider text-foreground placeholder:font-sans placeholder:font-normal placeholder:tracking-normal placeholder:text-muted-foreground bg-surface transition-all focus:outline-none ${
+              className={`w-full pl-10 pr-9 py-2.5 rounded-xl border text-sm font-mono font-bold uppercase tracking-wider text-foreground placeholder:font-sans placeholder:font-normal placeholder:normal-case placeholder:tracking-normal placeholder:text-muted-foreground bg-surface transition-all focus:outline-none ${
                 displayError
                   ? "border-destructive bg-destructive/5 focus:ring-2 focus:ring-destructive/30 animate-in shake"
                   : "border-border focus:border-secondary focus:ring-2 focus:ring-secondary/30"
               }`}
             />
             {cleanCode.length >= 2 && !displayError && (
-              <div className="absolute inset-y-0 right-0 pr-2.5 flex items-center pointer-events-none text-leaf">
+              <div className="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none text-leaf">
                 <Check className="h-4 w-4" />
               </div>
             )}
           </div>
 
           {/* Action Buttons */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
             <Button
               type="submit"
               variant="plum"
               size={compact ? "sm" : "touch"}
               disabled={isLoading || !cleanCode}
-              className="flex-1 sm:flex-initial min-h-[44px] px-5 font-bold text-xs rounded-xl shadow-xs"
+              className="flex-1 min-h-[44px] px-5 font-bold text-xs rounded-xl shadow-xs"
             >
               {isLoading ? (
                 <span className="inline-flex items-center gap-1.5">
@@ -125,7 +128,7 @@ export function CouponInput({
                 size={compact ? "sm" : "touch"}
                 onClick={onOpenAvailable}
                 disabled={isLoading}
-                className="min-h-[44px] px-3.5 font-bold text-xs rounded-xl border-secondary text-secondary hover:bg-secondary/10"
+                className="min-h-[44px] px-4 font-bold text-xs rounded-xl border-secondary text-secondary hover:bg-secondary/10 shrink-0"
               >
                 View Available
               </Button>
