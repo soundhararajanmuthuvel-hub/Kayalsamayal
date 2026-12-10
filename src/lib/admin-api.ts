@@ -593,24 +593,37 @@ export async function saveAdminCoupon(coupon: Partial<AdminCoupon>): Promise<{ s
 
 // ── DELETE COUPON ─────────────────────────────────────────────────────────────
 
-export async function deleteAdminCoupon(code: string): Promise<{ success: boolean; message?: string }> {
-  if (API_URL) {
-    try {
-      const res = await fetch(API_URL, {
-        method: "POST",
-        mode: "cors",
-        headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body: JSON.stringify({
-          action: "admin_delete_coupon",
-          code,
-        }),
-      });
-      if (res.ok) return await res.json();
-    } catch (err) {
-      console.warn("Delete coupon notice", err);
+export async function deleteAdminCoupon(
+  code: string
+): Promise<{ success: boolean; deleted?: boolean; deactivated?: boolean; message?: string; error?: string }> {
+  const cleanCode = String(code || "").trim().toUpperCase();
+  if (!cleanCode) return { success: false, error: "Coupon code is required." };
+
+  try {
+    const res = await fetch("/api/admin/coupons", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: cleanCode }),
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data || data.success === false) {
+      return {
+        success: false,
+        error: data?.error || `Failed to delete coupon (HTTP ${res.status}).`,
+      };
     }
+    return {
+      success: true,
+      deleted: Boolean(data.deleted),
+      deactivated: Boolean(data.deactivated),
+      message: data.message || `Coupon ${cleanCode} updated`,
+    };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Network error while deleting coupon.",
+    };
   }
-  return { success: true, message: `Coupon ${code} deleted` };
 }
 
 // ── CUSTOMERS DERIVED DIRECTLY FROM ORDERS ────────────────────────────────────

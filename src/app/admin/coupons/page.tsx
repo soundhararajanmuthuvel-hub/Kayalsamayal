@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { AdminCoupon, fetchAdminCoupons, saveAdminCoupon, deleteAdminCoupon } from "@/lib/admin-api";
 import { useAdmin } from "@/components/admin/AdminShell";
-import { Plus, Edit2, CheckCircle2, Loader2, Power, Trash2 } from "lucide-react";
+import { Plus, Edit2, CheckCircle2, Loader2, Power, Trash2, AlertCircle, X } from "lucide-react";
 
 export default function AdminCouponsPage() {
   const { registerRefreshHandler } = useAdmin();
@@ -11,6 +11,9 @@ export default function AdminCouponsPage() {
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingCoupon, setEditingCoupon] = useState<AdminCoupon | null>(null);
+  const [deletingCoupon, setDeletingCoupon] = useState<AdminCoupon | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [statusBanner, setStatusBanner] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   // Form State
   const [code, setCode] = useState("");
@@ -128,13 +131,29 @@ export default function AdminCouponsPage() {
     }
   };
 
-  const handleDelete = async (codeToDelete: string) => {
-    if (!window.confirm(`Are you sure you want to delete coupon ${codeToDelete}?`)) return;
+  const handleConfirmDelete = async () => {
+    if (!deletingCoupon || deleting) return;
+    setDeleting(true);
+    setStatusBanner(null);
     try {
-      await deleteAdminCoupon(codeToDelete);
-      fetchCoupons();
+      const res = await deleteAdminCoupon(deletingCoupon.code);
+      if (!res.success) {
+        setStatusBanner({ type: "error", text: res.error || `Failed to delete coupon ${deletingCoupon.code}.` });
+      } else {
+        setStatusBanner({
+          type: "success",
+          text: res.message || `Coupon ${deletingCoupon.code} updated.`,
+        });
+        await fetchCoupons();
+      }
+      setDeletingCoupon(null);
     } catch (err) {
-      console.error("Failed to delete coupon", err);
+      setStatusBanner({
+        type: "error",
+        text: err instanceof Error ? err.message : "Failed to delete coupon.",
+      });
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -233,8 +252,9 @@ export default function AdminCouponsPage() {
                         <span>Edit</span>
                       </button>
                       <button
-                        onClick={() => handleDelete(c.code)}
-                        className="inline-flex items-center gap-1 rounded border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] font-medium text-rose-700 hover:bg-rose-100 cursor-pointer"
+                        onClick={() => setDeletingCoupon(c)}
+                        disabled={deleting}
+                        className="inline-flex items-center gap-1 rounded border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-50 cursor-pointer"
                         title="Delete coupon from Google Sheets"
                       >
                         <Trash2 size={12} />
@@ -418,6 +438,68 @@ export default function AdminCouponsPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Coupon Confirmation Dialog */}
+      {deletingCoupon && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-md rounded-2xl border border-[#E8E2D8] bg-white p-5 shadow-xl">
+            <div className="mb-3 flex items-center justify-between border-b border-[#E8E2D8] pb-3">
+              <h3 className="font-serif text-base font-bold text-rose-800">Delete Coupon</h3>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setDeletingCoupon(null)}
+                className="rounded-lg p-1 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="mb-4 rounded-xl border border-[#E8E2D8] bg-[#FAF8F5] p-3 text-xs space-y-1">
+              <p className="font-mono text-sm font-bold text-[#0C2B1C]">{deletingCoupon.code}</p>
+              <p className="text-neutral-600">
+                Discount:{" "}
+                <span className="font-semibold text-neutral-900">
+                  {deletingCoupon.discountType === "percentage"
+                    ? `${deletingCoupon.discountValue}%`
+                    : `₹${deletingCoupon.discountValue}`}
+                </span>
+                {deletingCoupon.usedCount > 0 && ` · Used ${deletingCoupon.usedCount}x`}
+              </p>
+            </div>
+
+            <p className="mb-4 text-xs text-neutral-700">
+              {deletingCoupon.usedCount > 0
+                ? "This coupon has existing usage history. To preserve order records, it will be deactivated (Active = FALSE) instead of permanently deleted."
+                : "Are you sure you want to permanently delete this unused coupon from Google Sheets?"}
+            </p>
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setDeletingCoupon(null)}
+                className="rounded-lg border border-[#E8E2D8] px-4 py-2 text-xs font-semibold text-neutral-600 hover:bg-neutral-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={handleConfirmDelete}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-rose-700 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-800 disabled:opacity-50"
+              >
+                {deleting && <Loader2 size={13} className="animate-spin" />}
+                {deleting
+                  ? "Processing..."
+                  : deletingCoupon.usedCount > 0
+                  ? "Deactivate Coupon"
+                  : "Delete Coupon"}
+              </button>
+            </div>
           </div>
         </div>
       )}

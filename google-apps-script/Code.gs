@@ -1074,6 +1074,10 @@ function doPost(e) {
       if (action === "admin_delete_coupon") {
         return jsonResponse(adminDeleteCouponHandler(ssAdmin, payload));
       }
+      if (action === "admin_deactivate_coupon") {
+        payload.forceDeactivate = true;
+        return jsonResponse(adminDeleteCouponHandler(ssAdmin, payload));
+      }
       if (action === "admin_get_inventory") {
         return jsonResponse(adminGetInventoryHandler(ssAdmin));
       }
@@ -2331,12 +2335,19 @@ function adminDeleteCouponHandler(ss, payload) {
     for (var r = 0; r < data.length; r++) {
       var rowCode = String(data[r][colMap.code] || "").trim().toUpperCase();
       if (rowCode === code) {
-        if (payload.hardDelete === true) {
-          cSheet.deleteRow(r + 2);
-          return { success: true, message: "Coupon " + code + " deleted permanently" };
-        } else {
+        var usedCount = colMap.usedcount !== undefined ? (Number(data[r][colMap.usedcount]) || 0) : 0;
+        if (payload.forceDeactivate === true || usedCount > 0) {
           cSheet.getRange(r + 2, colMap.active + 1).setValue(false);
-          return { success: true, message: "Coupon " + code + " deactivated" };
+          return {
+            success: true,
+            deactivated: true,
+            message: usedCount > 0
+              ? "Coupon " + code + " has been used (" + usedCount + "x) and was deactivated instead of deleted."
+              : "Coupon " + code + " deactivated."
+          };
+        } else {
+          cSheet.deleteRow(r + 2);
+          return { success: true, deleted: true, message: "Coupon " + code + " deleted permanently." };
         }
       }
     }
