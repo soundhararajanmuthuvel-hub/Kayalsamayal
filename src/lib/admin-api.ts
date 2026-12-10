@@ -504,91 +504,56 @@ export function deactivateAdminProduct(productId: string) {
 
 // ── GET COUPONS (Canonical A–N Schema) ─────────────────────────────────────────
 
-export async function fetchAdminCoupons(): Promise<{ success: boolean; coupons: AdminCoupon[] }> {
-  if (API_URL) {
-    try {
-      const res = await fetch(`${API_URL}?action=admin_get_coupons`, {
-        method: "GET",
-        headers: { Accept: "application/json" },
-        cache: "no-store",
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.success && Array.isArray(data.coupons)) {
-          return { success: true, coupons: data.coupons };
-        }
-      }
-    } catch (err) {
-      console.warn("Failed to fetch coupons from sheet", err);
+export async function fetchAdminCoupons(): Promise<{ success: boolean; coupons: AdminCoupon[]; error?: string }> {
+  try {
+    const res = await fetch("/api/admin/coupons", {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data || data.success === false || !Array.isArray(data.coupons)) {
+      return {
+        success: false,
+        coupons: [],
+        error: data?.error || `Failed to fetch coupons (HTTP ${res.status}).`,
+      };
     }
+    return { success: true, coupons: data.coupons };
+  } catch (err) {
+    return {
+      success: false,
+      coupons: [],
+      error: err instanceof Error ? err.message : "Network error while fetching coupons.",
+    };
   }
-
-  return {
-    success: true,
-    coupons: [
-      {
-        code: "HI",
-        description: "99% discount with ₹779 cap",
-        discountType: "percentage",
-        value: 99,
-        discountValue: 99,
-        maximumDiscount: 779,
-        minimumOrder: 1,
-        usageLimit: 0,
-        usedCount: 3,
-        perCustomerLimit: 10,
-        active: true,
-      },
-      {
-        code: "WELCOME10",
-        description: "10% off on first order",
-        discountType: "percentage",
-        value: 10,
-        discountValue: 10,
-        maximumDiscount: 100,
-        minimumOrder: 299,
-        usageLimit: 100,
-        usedCount: 14,
-        perCustomerLimit: 1,
-        active: true,
-      },
-      {
-        code: "FLAT50",
-        description: "Flat ₹50 off on orders above ₹300",
-        discountType: "fixed",
-        value: 50,
-        discountValue: 50,
-        maximumDiscount: 50,
-        minimumOrder: 300,
-        usageLimit: 50,
-        usedCount: 8,
-        perCustomerLimit: 1,
-        active: true,
-      },
-    ],
-  };
 }
 
 // ── SAVE COUPON ───────────────────────────────────────────────────────────────
 
-export async function saveAdminCoupon(coupon: Partial<AdminCoupon>): Promise<{ success: boolean; message?: string }> {
-  if (API_URL) {
-    try {
-      const res = await fetch(API_URL, {
-        method: "POST",
-        mode: "cors",
-        headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body: JSON.stringify({
-          action: "admin_save_coupon",
-          ...coupon,
-        }),
-      });
-      if (res.ok) return await res.json();
-    } catch (err) {
-      console.warn("Save coupon notice", err);
+export async function saveAdminCoupon(
+  coupon: Partial<AdminCoupon>
+): Promise<{ success: boolean; message?: string; error?: string }> {
+  try {
+    const res = await fetch("/api/admin/coupons", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(coupon),
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data || data.success === false) {
+      return {
+        success: false,
+        error: data?.error || `Failed to save coupon (HTTP ${res.status}).`,
+      };
     }
+    return { success: true, message: data.message || `Coupon ${coupon.code} saved successfully` };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Network error while saving coupon.",
+    };
   }
-  return { success: true, message: `Coupon ${coupon.code} saved successfully` };
 }
 
 // ── DELETE COUPON ─────────────────────────────────────────────────────────────

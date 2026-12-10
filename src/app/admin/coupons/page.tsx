@@ -13,7 +13,6 @@ export default function AdminCouponsPage() {
   const [editingCoupon, setEditingCoupon] = useState<AdminCoupon | null>(null);
   const [deletingCoupon, setDeletingCoupon] = useState<AdminCoupon | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const [statusBanner, setStatusBanner] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   // Form State
   const [code, setCode] = useState("");
@@ -134,21 +133,30 @@ export default function AdminCouponsPage() {
   const handleConfirmDelete = async () => {
     if (!deletingCoupon || deleting) return;
     setDeleting(true);
-    setStatusBanner(null);
+    setMessage(null);
     try {
       const res = await deleteAdminCoupon(deletingCoupon.code);
       if (!res.success) {
-        setStatusBanner({ type: "error", text: res.error || `Failed to delete coupon ${deletingCoupon.code}.` });
+        setMessage({ type: "error", text: res.error || `Failed to delete coupon ${deletingCoupon.code}.` });
       } else {
-        setStatusBanner({
-          type: "success",
-          text: res.message || `Coupon ${deletingCoupon.code} updated.`,
-        });
-        await fetchCoupons();
+        const successText = res.deleted
+          ? "Coupon deleted successfully"
+          : res.deactivated
+          ? "Coupon deactivated successfully"
+          : res.message || `Coupon ${deletingCoupon.code} updated.`;
+        try {
+          await fetchCoupons();
+          setMessage({ type: "success", text: successText });
+        } catch {
+          setMessage({
+            type: "success",
+            text: `${successText} (Warning: list refresh failed — please click Sync Sheet.)`,
+          });
+        }
       }
       setDeletingCoupon(null);
     } catch (err) {
-      setStatusBanner({
+      setMessage({
         type: "error",
         text: err instanceof Error ? err.message : "Failed to delete coupon.",
       });
