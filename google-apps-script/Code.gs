@@ -1421,28 +1421,119 @@ function doPost(e) {
       }
     }
 
-    // ── APPEND TO "Orders" SHEET ───────────────────────────────────────────
-    var newRow = [
-      timestamp,          // 1. Timestamp
-      orderId,            // 2. Order ID
-      paymentId,          // 3. Payment ID
-      status,             // 4. Status
-      amount,             // 5. Amount
-      currency,           // 6. Currency
-      customerName,       // 7. Customer Name
-      phone,              // 8. Phone
-      email,              // 9. Email
-      address,            // 10. Address
-      itemsNotes,         // 11. Items/Notes
-      signatureVerified,  // 12. Signature Verified
-      couponCode,         // 13. Coupon Code
-      subtotal,           // 14. Subtotal
-      discount,           // 15. Discount
-      finalAmount,        // 16. Final Amount
-      couponNote          // 17. Coupon Note
-    ];
+    // ── APPEND TO "Orders" SHEET (Header-based mapping) ─────────────────────
+    var oLastCol = ordersSheet.getLastColumn();
+    var oHeaders = ordersSheet.getRange(1, 1, 1, oLastCol).getValues()[0];
+    var customerId = String(payload.customerId || ("CUST-" + String(phone).slice(-6))).trim();
+    var paymentMethodStr = isCod ? "Cash on Delivery" : (isFree ? "Free Order" : "Razorpay Online");
+    var paymentStatusStr = isCod ? "Pending" : "Paid";
+    var orderStatusStr = "Confirmed";
+    var cityVal = String(payload.city || (payload.customer && payload.customer.city) || "").trim();
+    var stateVal = String(payload.state || (payload.customer && payload.customer.state) || "").trim();
+    var pincodeVal = String(payload.pincode || (payload.customer && payload.customer.pincode) || "").trim();
+    var gstVal = Number(payload.gst || 0);
+    var shippingVal = Number(payload.shipping || 0);
+
+    var orderFieldMap = {
+      "timestamp": timestamp,
+      "order date": timestamp,
+      "created at": timestamp,
+      "order id": orderId,
+      "customer id": customerId,
+      "payment id": paymentId,
+      "razorpay payment id": isCod || isFree ? "" : paymentId,
+      "razorpay order id": isCod || isFree ? "" : orderId,
+      "status": status,
+      "payment status": paymentStatusStr,
+      "order status": orderStatusStr,
+      "payment method": paymentMethodStr,
+      "amount": amount,
+      "currency": currency,
+      "customer name": customerName,
+      "full name": customerName,
+      "phone": phone,
+      "mobile": phone,
+      "email": email,
+      "address": address,
+      "shipping address": address,
+      "city/town": cityVal,
+      "city": cityVal,
+      "state": stateVal,
+      "pincode": pincodeVal,
+      "items/notes": itemsNotes,
+      "order notes": itemsNotes,
+      "signature verified": signatureVerified,
+      "coupon code": couponCode,
+      "subtotal": subtotal,
+      "gst": gstVal,
+      "shipping": shippingVal,
+      "discount": discount,
+      "final amount": finalAmount,
+      "grand total": finalAmount,
+      "coupon note": couponNote
+    };
+
+    var newRow = oHeaders.map(function(h) {
+      var key = String(h || "").trim().toLowerCase();
+      return orderFieldMap[key] !== undefined ? orderFieldMap[key] : "";
+    });
 
     ordersSheet.appendRow(newRow);
+
+    // ── APPEND TO "Order Items" SHEET (Header-based, idempotent) ─────────────
+    try {
+      var itemsSheet = ss.getSheetByName("Order Items") || ss.getSheetByName("OrderItems");
+      if (itemsSheet && Array.isArray(payload.items) && payload.items.length > 0 && itemsSheet.getLastColumn() > 0) {
+        var iHeaders = itemsSheet.getRange(1, 1, 1, itemsSheet.getLastColumn()).getValues()[0];
+        var iOrderIdIdx = -1;
+        for (var ih = 0; ih < iHeaders.length; ih++) {
+          if (String(iHeaders[ih] || "").trim().toLowerCase() === "order id") {
+            iOrderIdIdx = ih;
+            break;
+          }
+        }
+        var alreadyHasItems = false;
+        if (iOrderIdIdx !== -1 && itemsSheet.getLastRow() > 1) {
+          var existingItemOrderIds = itemsSheet.getRange(2, iOrderIdIdx + 1, itemsSheet.getLastRow() - 1, 1).getValues();
+          for (var ei = 0; ei < existingItemOrderIds.length; ei++) {
+            if (String(existingItemOrderIds[ei][0] || "").trim().toLowerCase() === orderId.toLowerCase()) {
+              alreadyHasItems = true;
+              break;
+            }
+          }
+        }
+        if (!alreadyHasItems) {
+          for (var iIdx = 0; iIdx < payload.items.length; iIdx++) {
+            var itm = payload.items[iIdx];
+            var iQty = Math.max(1, Number(itm.quantity || itm.qty || 1));
+            var iUnit = Number(itm.unitPrice || itm.price || 0);
+            var iTotal = Number(itm.total || (iUnit * iQty) || 0);
+            var iGstPct = Number(itm.gstRate || itm.gst || 0);
+            var iGstAmt = Number(itm.gstAmount || (iTotal * iGstPct) || 0);
+            var itemFieldMap = {
+              "order item id": orderId + "-ITEM-" + String(iIdx + 1),
+              "order id": orderId,
+              "product id": String(itm.productId || itm.id || ""),
+              "product name": String(itm.productName || itm.name || ""),
+              "tier": String(itm.tier || "regular"),
+              "quantity": iQty,
+              "unit price": iUnit,
+              "gst %": iGstPct,
+              "gst amount": iGstAmt,
+              "line total": iTotal,
+              "created at": timestamp
+            };
+            var itemRow = iHeaders.map(function(h) {
+              var k = String(h || "").trim().toLowerCase();
+              return itemFieldMap[k] !== undefined ? itemFieldMap[k] : "";
+            });
+            itemsSheet.appendRow(itemRow);
+          }
+        }
+      }
+    } catch (itemsErr) {
+      Logger.log("Order Items append notice: " + itemsErr.toString());
+    }
 
     // ── INVENTORY STOCK DEDUCTION (Products Tab) ───────────────────────────
     try {
