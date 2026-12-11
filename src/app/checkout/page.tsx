@@ -7,6 +7,7 @@ import { useCart, getProductPrice } from "@/context/CartContext";
 import { brand, formatINR, whatsappLink } from "@/lib/brand";
 import { Button } from "@/components/ui/button";
 import { CouponSection } from "@/components/coupon";
+import { ShareReceiptButton } from "@/components/ShareReceiptButton";
 import {
   ShieldCheck,
   CheckCircle2,
@@ -1177,16 +1178,16 @@ export default function CheckoutPage() {
                     </a>
                   </>
                 )}
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="touch"
-                  onClick={() => window.print()}
-                  className="font-bold gap-1.5"
-                >
-                  <Printer className="h-4 w-4" />
-                  <span>Print Receipt</span>
-                </Button>
+                <ShareReceiptButton
+                  orderId={confirmedPayment?.orderId || "KS-CONFIRMED"}
+                  customerName={`${formData.firstName} ${formData.lastName}`.trim()}
+                  paymentMethod={paymentMethod === "cod" ? "Cash on Delivery" : "Razorpay Online"}
+                  paymentStatus={paymentMethod === "cod" ? "Pending" : "Paid"}
+                  subtotal={cartSubtotal}
+                  couponCode={appliedCoupon?.code}
+                  discount={discountAmount}
+                  grandTotal={grandTotal}
+                />
               </div>
             </div>
           ) : (

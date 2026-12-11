@@ -1145,7 +1145,7 @@ function doPost(e) {
     var orderId     = String(payload.order_id || payload.orderId || payload.razorpayOrderId || payload.razorpay_order_id || "").trim();
     var paymentId   = String(payload.payment_id || payload.paymentId || payload.razorpayPaymentId || payload.razorpay_payment_id || "").trim();
     var status      = String(payload.status || payload.paymentStatus || "Paid").trim();
-    var amount      = Number(payload.amount !== undefined ? payload.amount : (payload.grandTotal || 0));
+    var amount      = Number(payload.amount !== undefined ? payload.amount : (payload.grandTotal !== undefined ? payload.grandTotal : (payload.razorpayAmount || 0)));
     var currency    = String(payload.currency || "INR").trim();
     var customerName= String(payload.customer_name || payload.customerName || (payload.customer && payload.customer.name) || "").trim();
     var phone       = String(payload.phone || (payload.customer && payload.customer.mobile) || "").trim();

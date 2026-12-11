@@ -4,6 +4,7 @@ import { useEffect, useState, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import Header from "@/components/Header";
+import { ShareReceiptButton } from "@/components/ShareReceiptButton";
 import Footer from "@/components/Footer";
 import { useCart } from "@/context/CartContext";
 import { brand, formatINR, whatsappLink } from "@/lib/brand";
@@ -426,15 +427,16 @@ function ConfirmationContent() {
                 </Button>
               </a>
 
-              <Button
-                variant="outline"
-                size="touch"
-                onClick={handlePrint}
-                className="flex-1 gap-2 font-bold"
-              >
-                <Printer className="h-4 w-4" />
-                <span>Print Invoice</span>
-              </Button>
+              <ShareReceiptButton
+                orderId={displayOrderId}
+                customerName={displayCustomerName}
+                paymentMethod={displayPaymentMethod}
+                paymentStatus={displayPaymentStatus}
+                subtotal={order?.subtotal ?? lastOrderResponse?.subtotal}
+                couponCode={order?.couponCode}
+                discount={displayDiscount}
+                grandTotal={displayTotal}
+              />
 
               <Link href="/products" className="flex-1">
                 <Button variant="plum" size="touch" className="w-full gap-2 font-bold shadow-md">
