@@ -3,6 +3,7 @@ import crypto from "crypto";
 import { verifyOrderToken } from "@/lib/orderToken";
 import { calculateOrderTotals, getProductPrice } from "@/lib/pricing";
 import { confirmRazorpayOrder, validateCouponBackend } from "@/lib/api";
+import { sendOrderConfirmationEmail } from "@/lib/email";
 import { products } from "@/data/products";
 import { CouponValidationResult } from "@/lib/coupons";
 
@@ -333,7 +334,12 @@ export async function POST(req: NextRequest) {
       },
       items: calc.items.map((it) => ({
         productId: it.productId,
+        productName: it.productName,
+        tier: it.tier,
         quantity: it.quantity,
+        unitPrice: it.unitPrice,
+        gstRate: it.gstRate,
+        lineTotal: it.lineTotal,
       })),
       couponCode: calc.couponCode,
       discount: calc.discount,
@@ -407,8 +413,34 @@ export async function POST(req: NextRequest) {
       idempotent: !!orderResponse.idempotent,
     });
 
+    const emailResult = await sendOrderConfirmationEmail({
+      orderId: orderResponse.orderId || serverStoredRazorpayOrderId,
+      customerName: String(customer?.name || "").trim(),
+      customerEmail: String(customer?.email || "").trim(),
+      paymentMethod: "Razorpay Online",
+      paymentStatus: "Paid",
+      subtotal: calc.subtotal,
+      gst: calc.gstTotal,
+      shipping: calc.shipping,
+      couponCode: calc.couponCode,
+      discount: calc.discount,
+      grandTotal: calc.grandTotal,
+      items: calc.items.map((it) => ({
+        name: it.productName,
+        quantity: it.quantity,
+        unitPrice: it.unitPrice,
+        total: it.lineTotal,
+      })),
+      address: customer?.address ? String(customer.address).trim() : "",
+      city: customer?.city ? String(customer.city).trim() : "",
+      state: customer?.state ? String(customer.state).trim() : "Tamil Nadu",
+      pincode: customer?.pincode ? String(customer.pincode).trim() : "",
+    }).catch(() => ({ sent: false, error: "Email dispatch exception" }));
+
     return NextResponse.json({
       success: true,
+      persisted: true,
+      emailSent: emailResult.sent,
       orderId: orderResponse.orderId,
       customerId: orderResponse.customerId,
       grandTotal: orderResponse.grandTotal,

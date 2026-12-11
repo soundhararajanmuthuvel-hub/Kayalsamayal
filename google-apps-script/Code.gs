@@ -1480,55 +1480,57 @@ function doPost(e) {
 
     ordersSheet.appendRow(newRow);
 
-    // ── APPEND TO "Order Items" SHEET (Header-based, idempotent) ─────────────
+    // ── APPEND TO "Order Items" SHEET (Header-based, per-item idempotent) ───
     try {
       var itemsSheet = ss.getSheetByName("Order Items") || ss.getSheetByName("OrderItems");
       if (itemsSheet && Array.isArray(payload.items) && payload.items.length > 0 && itemsSheet.getLastColumn() > 0) {
         var iHeaders = itemsSheet.getRange(1, 1, 1, itemsSheet.getLastColumn()).getValues()[0];
-        var iOrderIdIdx = -1;
+        var iItemIdIdx = -1;
         for (var ih = 0; ih < iHeaders.length; ih++) {
-          if (String(iHeaders[ih] || "").trim().toLowerCase() === "order id") {
-            iOrderIdIdx = ih;
+          if (String(iHeaders[ih] || "").trim().toLowerCase() === "order item id") {
+            iItemIdIdx = ih;
             break;
           }
         }
-        var alreadyHasItems = false;
-        if (iOrderIdIdx !== -1 && itemsSheet.getLastRow() > 1) {
-          var existingItemOrderIds = itemsSheet.getRange(2, iOrderIdIdx + 1, itemsSheet.getLastRow() - 1, 1).getValues();
-          for (var ei = 0; ei < existingItemOrderIds.length; ei++) {
-            if (String(existingItemOrderIds[ei][0] || "").trim().toLowerCase() === orderId.toLowerCase()) {
-              alreadyHasItems = true;
-              break;
-            }
+        var existingItemIds = {};
+        if (iItemIdIdx !== -1 && itemsSheet.getLastRow() > 1) {
+          var existingVals = itemsSheet.getRange(2, iItemIdIdx + 1, itemsSheet.getLastRow() - 1, 1).getValues();
+          for (var ei = 0; ei < existingVals.length; ei++) {
+            var eid = String(existingVals[ei][0] || "").trim().toLowerCase();
+            if (eid) existingItemIds[eid] = true;
           }
         }
-        if (!alreadyHasItems) {
-          for (var iIdx = 0; iIdx < payload.items.length; iIdx++) {
-            var itm = payload.items[iIdx];
-            var iQty = Math.max(1, Number(itm.quantity || itm.qty || 1));
-            var iUnit = Number(itm.unitPrice || itm.price || 0);
-            var iTotal = Number(itm.total || (iUnit * iQty) || 0);
-            var iGstPct = Number(itm.gstRate || itm.gst || 0);
-            var iGstAmt = Number(itm.gstAmount || (iTotal * iGstPct) || 0);
-            var itemFieldMap = {
-              "order item id": orderId + "-ITEM-" + String(iIdx + 1),
-              "order id": orderId,
-              "product id": String(itm.productId || itm.id || ""),
-              "product name": String(itm.productName || itm.name || ""),
-              "tier": String(itm.tier || "regular"),
-              "quantity": iQty,
-              "unit price": iUnit,
-              "gst %": iGstPct,
-              "gst amount": iGstAmt,
-              "line total": iTotal,
-              "created at": timestamp
-            };
-            var itemRow = iHeaders.map(function(h) {
-              var k = String(h || "").trim().toLowerCase();
-              return itemFieldMap[k] !== undefined ? itemFieldMap[k] : "";
-            });
-            itemsSheet.appendRow(itemRow);
+        for (var iIdx = 0; iIdx < payload.items.length; iIdx++) {
+          var itm = payload.items[iIdx];
+          var prodId = String(itm.productId || itm.id || "").trim();
+          var stableItemId = orderId + "-" + (prodId || ("ITEM-" + String(iIdx + 1)));
+          if (existingItemIds[stableItemId.toLowerCase()]) {
+            continue;
           }
+          var iQty = Math.max(1, Number(itm.quantity || itm.qty || 1));
+          var iUnit = Number(itm.unitPrice || itm.price || 0);
+          var iTotal = Number(itm.lineTotal || itm.total || (iUnit * iQty) || 0);
+          var iGstPct = Number(itm.gstRate || itm.gst || 0);
+          var iGstAmt = Number(itm.gstAmount || (iTotal * iGstPct) || 0);
+          var itemFieldMap = {
+            "order item id": stableItemId,
+            "order id": orderId,
+            "product id": prodId,
+            "product name": String(itm.productName || itm.name || ""),
+            "tier": String(itm.tier || "regular"),
+            "quantity": iQty,
+            "unit price": iUnit,
+            "gst %": iGstPct,
+            "gst amount": iGstAmt,
+            "line total": iTotal,
+            "created at": timestamp
+          };
+          var itemRow = iHeaders.map(function(h) {
+            var k = String(h || "").trim().toLowerCase();
+            return itemFieldMap[k] !== undefined ? itemFieldMap[k] : "";
+          });
+          itemsSheet.appendRow(itemRow);
+          existingItemIds[stableItemId.toLowerCase()] = true;
         }
       }
     } catch (itemsErr) {
