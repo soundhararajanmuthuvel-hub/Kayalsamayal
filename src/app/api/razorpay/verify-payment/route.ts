@@ -354,20 +354,25 @@ export async function POST(req: NextRequest) {
         error: errMsg,
       });
 
-      // Safe recovery: Payment was verified and captured on Razorpay gateway!
-      // Never ask the customer to pay again or show failure when payment was collected.
+      // Safe recovery: Payment was verified and captured on Razorpay gateway,
+      // but database persistence failed. Report persistenceError honestly so UI
+      // never claims "Order saved to database" when Sheets write failed.
       const fallbackOrderId = tokenPayload.backendOrderId || `KYS-${serverStoredRazorpayOrderId.slice(-8)}`;
       return NextResponse.json({
         success: true,
+        persisted: false,
+        paymentVerified: true,
+        persistenceError: errMsg,
         orderId: fallbackOrderId,
         customerId: "",
         grandTotal: calc.grandTotal,
         paymentStatus: "Paid",
         paymentMethod: "Razorpay Online",
         recovered: true,
-        message: "Payment verified successfully. Order confirmed.",
+        message: "Payment verified with Razorpay, but order saving is pending. Please do not pay again.",
         orderResponse: {
           success: true,
+          persisted: false,
           orderId: fallbackOrderId,
           customerId: "",
           subtotal: calc.subtotal,
@@ -377,9 +382,9 @@ export async function POST(req: NextRequest) {
           grandTotal: calc.grandTotal,
           paymentStatus: "Paid",
           paymentMethod: "Razorpay Online",
-          orderStatus: "Confirmed",
+          orderStatus: "Payment Verified (Sync Pending)",
           recovered: true,
-          message: "Payment verified with Razorpay gateway.",
+          message: `Payment verified with Razorpay gateway. Database sync pending (${errMsg}).`,
           items: calc.items.map((it) => ({
             productId: it.productId,
             productName: it.productName,
