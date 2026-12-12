@@ -1,41 +1,15 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { ShieldCheck, Banknote, Truck, BellRing, Headphones } from "lucide-react";
+import React from "react";
+import { ShieldCheck, Truck, BellRing, Headphones } from "lucide-react";
 
 export default function TrustAssuranceStrip() {
-  const [codEnabled, setCodEnabled] = useState(true);
-
-  useEffect(() => {
-    let active = true;
-    fetch("/api/settings")
-      .then((r) => r.json())
-      .then((data) => {
-        if (!active || !data?.settings) return;
-        const raw = String(data.settings.cod_enabled ?? "true").toLowerCase();
-        setCodEnabled(raw !== "false" && raw !== "0");
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, []);
-
   const items = [
     {
       icon: ShieldCheck,
       title: "Secure Online Payments",
       desc: "UPI, Cards & NetBanking via Razorpay",
     },
-    ...(codEnabled
-      ? [
-          {
-            icon: Banknote,
-            title: "Cash on Delivery",
-            desc: "Pay conveniently at your doorstep",
-          },
-        ]
-      : []),
     {
       icon: BellRing,
       title: "Reliable Order Updates",
@@ -56,7 +30,7 @@ export default function TrustAssuranceStrip() {
   return (
     <section className="bg-[#0B3527] py-10 border-y border-[#103F2E]">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-6">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-6">
           {items.map((item) => {
             const Icon = item.icon;
             return (

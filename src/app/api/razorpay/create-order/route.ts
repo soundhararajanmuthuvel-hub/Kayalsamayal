@@ -32,8 +32,17 @@ export async function POST(req: NextRequest) {
       const backendVal = await validateCouponBackend(couponCode, approxSubtotal, customer.mobile);
       if (backendVal.success !== false && (backendVal.valid === true || backendVal.valid === false)) {
         if (!backendVal.valid) {
+          const rawErr = backendVal.error || "Invalid coupon code.";
+          const isUsageLimit = /usage limit|already reached/i.test(rawErr);
           return NextResponse.json(
-            { success: false, error: backendVal.error || "Invalid coupon code." },
+            {
+              success: false,
+              code: "COUPON_INVALID",
+              couponInvalid: true,
+              error: isUsageLimit
+                ? "This coupon has reached its maximum usage limit. Please try another coupon."
+                : rawErr,
+            },
             { status: 400 }
           );
         }

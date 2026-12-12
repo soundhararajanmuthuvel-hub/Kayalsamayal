@@ -37,11 +37,9 @@ function escapeHtml(str?: string): string {
 }
 
 function buildOrderEmailHtml(data: OrderEmailData): string {
-  const isCod = /cod|cash/i.test(data.paymentMethod || "");
-  const heading = isCod ? "Order Received (Cash on Delivery)" : "Order Confirmed & Payment Received";
-  const subheading = isCod
-    ? "Thank you for your order. Please keep cash ready at the time of delivery."
-    : "Thank you for your payment. Your order has been confirmed and is being prepared.";
+  const heading = "Order Confirmed & Payment Received";
+  const subheading =
+    "Thank you for your payment. Your order has been confirmed and is being prepared.";
 
   const itemRows = (data.items || [])
     .map(
@@ -99,7 +97,7 @@ function buildOrderEmailHtml(data: OrderEmailData): string {
                 ${data.gst && data.gst > 0 ? `<tr><td style="padding:4px 0;color:#575048;">GST</td><td style="padding:4px 0;text-align:right;">&#8377;${data.gst}</td></tr>` : ""}
                 <tr><td style="padding:4px 0;color:#575048;">Shipping</td><td style="padding:4px 0;text-align:right;">${data.shipping === 0 ? "FREE" : `&#8377;${data.shipping}`}</td></tr>
                 ${data.discount > 0 ? `<tr><td style="padding:4px 0;color:#065F46;">Discount${data.couponCode ? ` (${escapeHtml(data.couponCode)})` : ""}</td><td style="padding:4px 0;text-align:right;color:#065F46;">-&#8377;${data.discount}</td></tr>` : ""}
-                <tr><td style="padding:10px 0 0;border-top:2px solid #0B3527;font-size:16px;font-weight:bold;color:#0B3527;">${isCod ? "Total Payable" : "Total Paid"}</td><td style="padding:10px 0 0;border-top:2px solid #0B3527;font-size:16px;font-weight:bold;color:#0B3527;text-align:right;">&#8377;${data.grandTotal}</td></tr>
+                <tr><td style="padding:10px 0 0;border-top:2px solid #0B3527;font-size:16px;font-weight:bold;color:#0B3527;">Total Paid</td><td style="padding:10px 0 0;border-top:2px solid #0B3527;font-size:16px;font-weight:bold;color:#0B3527;text-align:right;">&#8377;${data.grandTotal}</td></tr>
               </table>
 
               ${fullAddress ? `<p style="margin:0 0 6px;font-size:13px;font-weight:bold;color:#0B3527;">Delivery Address</p><p style="margin:0 0 20px;font-size:13px;color:#575048;line-height:1.5;">${fullAddress}</p>` : ""}
@@ -140,10 +138,9 @@ export async function sendOrderConfirmationEmail(
     return { sent: false, skipped: true, error: "Invalid or missing customer email." };
   }
 
-  const isCod = /cod|cash/i.test(data.paymentMethod || "");
-  const subject = isCod
-    ? `Kayal Samayal Order Received (${data.orderId}) - Cash on Delivery`
-    : `Kayal Samayal Order Confirmed (${data.orderId}) - Payment Received`;
+  const idempotencyKey = `order-${data.orderId}-paid`;
+
+  const subject = `Kayal Samayal Order Confirmed (${data.orderId}) - Payment Received`;
 
   const headers: Record<string, string> = {
     Authorization: `Bearer ${apiKey}`,
@@ -151,7 +148,7 @@ export async function sendOrderConfirmationEmail(
   };
 
   if (!data.forceResend) {
-    headers["Idempotency-Key"] = `order-${data.orderId}-${isCod ? "cod" : "paid"}`;
+    headers["Idempotency-Key"] = idempotencyKey;
   }
 
   try {

@@ -1218,7 +1218,10 @@ function doPost(e) {
     var signatureVerified = "No";
 
     if (isCod) {
-      signatureVerified = "COD (Pending)";
+      return jsonResponse({
+        success: false,
+        message: "Cash on Delivery is disabled. Please complete your order using Razorpay Online Payment."
+      });
     } else if (isFree) {
       signatureVerified = "Free Order (Verified)";
     } else {
