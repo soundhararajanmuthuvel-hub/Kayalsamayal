@@ -21,35 +21,46 @@ export function getAdminUser(): string {
   }
 }
 
-export function loginAdmin(username: string, password: string): { success: boolean; error?: string } {
-  const configuredUser = (process.env.NEXT_PUBLIC_ADMIN_USERNAME || "admin").trim();
-  const configuredPass = (process.env.NEXT_PUBLIC_ADMIN_PASSWORD || "admin@kayal2026").trim();
+export async function loginAdmin(
+  username: string,
+  password: string
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const res = await fetch("/api/admin/auth", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, password }),
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data?.success) {
+      return {
+        success: false,
+        error: data?.error || "Invalid admin username or password",
+      };
+    }
 
-  const u = (username || "").trim();
-  const p = (password || "").trim();
-
-  if (u === configuredUser && p === configuredPass) {
     if (typeof window !== "undefined") {
       try {
         localStorage.setItem(ADMIN_STORAGE_KEY, "true");
-        localStorage.setItem(ADMIN_USER_KEY, u);
-      } catch (e) {
-        console.error("Storage error", e);
+        localStorage.setItem(ADMIN_USER_KEY, data.username || username.trim());
+      } catch {
+        // ignore storage errors
       }
     }
     return { success: true };
+  } catch {
+    return { success: false, error: "Network error during login." };
   }
-
-  return { success: false, error: "Invalid admin username or password" };
 }
 
-export function logoutAdmin(): void {
+export async function logoutAdmin(): Promise<void> {
   if (typeof window !== "undefined") {
     try {
       localStorage.removeItem(ADMIN_STORAGE_KEY);
       localStorage.removeItem(ADMIN_USER_KEY);
-    } catch (e) {
-      console.error("Storage error", e);
+      await fetch("/api/admin/auth", { method: "DELETE" });
+    } catch {
+      // ignore
     }
   }
 }

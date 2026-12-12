@@ -930,7 +930,7 @@ function doGet(e) {
     if (action === "settings") {
       var ss = getSpreadsheet();
       var sSheet = ss.getSheetByName("Settings");
-      var settings = { cod_enabled: "true", shipping_charge: "60", free_shipping_threshold: "500" };
+      var settings = { cod_enabled: "false", shipping_charge: "60", free_shipping_threshold: "500" };
       if (sSheet && sSheet.getLastRow() > 1) {
         var rows = getSheetRowsAsJSON(sSheet);
         rows.forEach(function(r) {
@@ -1018,6 +1018,227 @@ function doGet(e) {
   } catch (err) {
     return jsonResponse({ success: false, error: err.toString() });
   }
+}
+
+function validateOrderItemsAgainstCatalog(ss, items, expectedSubtotal) {
+  if (!Array.isArray(items) || items.length === 0) {
+    return { valid: false, error: "Missing order items for validation.", items: [] };
+  }
+
+  var pSheet = ss.getSheetByName("Products") || ss.getSheetByName("products_export") || ss.getSheetByName("products");
+  if (!pSheet || pSheet.getLastRow() < 2) {
+    return { valid: false, error: "Products catalog sheet not found.", items: [] };
+  }
+
+  var catalogRows = getSheetRowsAsJSON(pSheet);
+  var catalogById = {};
+  for (var c = 0; c < catalogRows.length; c++) {
+    var cid = String(catalogRows[c]["Product ID"] || catalogRows[c]["id"] || "").trim().toLowerCase();
+    if (cid) catalogById[cid] = catalogRows[c];
+  }
+
+  var validated = [];
+  var computedSubtotal = 0;
+
+  for (var i = 0; i < items.length; i++) {
+    var itm = items[i];
+    var prodId = String(itm.productId || itm.id || "").trim();
+    var prod = catalogById[prodId.toLowerCase()];
+    if (!prod) {
+      return { valid: false, error: "Unknown Product ID: " + prodId, items: [] };
+    }
+    var isAct = prod["Active"] === true || String(prod["Active"]).trim().toLowerCase() === "true" || prod["Active"] === 1 || String(prod["Active"]).trim().toLowerCase() === "yes";
+    if (!isAct) {
+      return { valid: false, error: "Product is currently inactive: " + prodId, items: [] };
+    }
+
+    var qty = Number(itm.quantity || itm.qty || 0);
+    if (!isFinite(qty) || qty < 1 || Math.floor(qty) !== qty) {
+      return { valid: false, error: "Invalid quantity for " + prodId, items: [] };
+    }
+
+    var authPrice = Number(prod["Price"] !== undefined ? prod["Price"] : prod["price"]);
+    var authGst = Number(prod["GST"] !== undefined ? prod["GST"] : (prod["gst"] || 0));
+    var authTotal = Math.round(authPrice * qty * 100) / 100;
+    var authGstAmt = Math.round(authTotal * authGst * 100) / 100;
+
+    if (itm.unitPrice !== undefined && Number(itm.unitPrice) !== authPrice) {
+      return { valid: false, error: "Unit price mismatch for " + prodId, items: [] };
+    }
+    if (itm.lineTotal !== undefined && Math.abs(Number(itm.lineTotal) - authTotal) > 0.01) {
+      return { valid: false, error: "Line total mismatch for " + prodId, items: [] };
+    }
+
+    computedSubtotal += authTotal;
+    validated.push({
+      productId: String(prod["Product ID"] || prodId),
+      productName: String(prod["Product Name"] || itm.productName || ""),
+      tier: String(prod["Tier"] || itm.tier || "regular"),
+      quantity: qty,
+      unitPrice: authPrice,
+      gstRate: authGst,
+      gstAmount: authGstAmt,
+      lineTotal: authTotal
+    });
+  }
+
+  if (expectedSubtotal !== undefined && Number(expectedSubtotal) > 0) {
+    if (Math.abs(Number(expectedSubtotal) - computedSubtotal) > 1) {
+      return { valid: false, error: "Order subtotal mismatch against catalog.", items: [] };
+    }
+  }
+
+  return { valid: true, items: validated, subtotal: computedSubtotal };
+}
+
+function recoverHistoricalOrderItems(ss, existingOrder, timestamp) {
+  var orderId = String(existingOrder["Order ID"] || existingOrder["orderId"] || "").trim();
+  var notes = String(existingOrder["Items/Notes"] || existingOrder["Order Notes"] || "");
+  var match = notes.match(/\[CART_ITEMS:(.+?)\]/);
+  if (!match || !match[1]) {
+    return {
+      orderItemsSaved: false,
+      reconciliationRequired: true,
+      orderItemsError: "Incomplete historical item snapshot; admin reconciliation required.",
+      insertedCount: 0,
+      existingCount: 0
+    };
+  }
+
+  var snapshotItems;
+  try {
+    snapshotItems = JSON.parse(match[1]);
+  } catch (e) {
+    return {
+      orderItemsSaved: false,
+      reconciliationRequired: true,
+      orderItemsError: "Malformed historical item snapshot; admin reconciliation required.",
+      insertedCount: 0,
+      existingCount: 0
+    };
+  }
+
+  if (!Array.isArray(snapshotItems) || snapshotItems.length === 0) {
+    return {
+      orderItemsSaved: false,
+      reconciliationRequired: true,
+      orderItemsError: "Empty historical item snapshot; admin reconciliation required.",
+      insertedCount: 0,
+      existingCount: 0
+    };
+  }
+
+  var storedSubtotal = Number(existingOrder["Subtotal"] || existingOrder["Amount"] || 0);
+  var snapSubtotal = 0;
+  for (var i = 0; i < snapshotItems.length; i++) {
+    var it = snapshotItems[i];
+    if (!it.productId || !it.quantity || it.unitPrice === undefined) {
+      return {
+        orderItemsSaved: false,
+        reconciliationRequired: true,
+        orderItemsError: "Incomplete item fields in historical snapshot; admin reconciliation required.",
+        insertedCount: 0,
+        existingCount: 0
+      };
+    }
+    snapSubtotal += Number(it.lineTotal || (Number(it.unitPrice) * Number(it.quantity)) || 0);
+  }
+
+  if (storedSubtotal > 0 && Math.abs(storedSubtotal - snapSubtotal) > 1) {
+    return {
+      orderItemsSaved: false,
+      reconciliationRequired: true,
+      orderItemsError: "Historical snapshot subtotal mismatch; admin reconciliation required.",
+      insertedCount: 0,
+      existingCount: 0
+    };
+  }
+
+  return ensureOrderItemsSaved(ss, orderId, snapshotItems, timestamp);
+}
+
+function ensureOrderItemsSaved(ss, orderId, items, timestamp) {
+  var result = {
+    orderItemsSaved: true,
+    orderItemsError: null,
+    insertedCount: 0,
+    existingCount: 0,
+    failedCount: 0
+  };
+
+  if (!Array.isArray(items) || items.length === 0) {
+    return result;
+  }
+
+  try {
+    var itemsSheet = ss.getSheetByName("Order Items") || ss.getSheetByName("OrderItems");
+    if (!itemsSheet || itemsSheet.getLastColumn() <= 0) {
+      result.orderItemsSaved = false;
+      result.orderItemsError = "Order Items sheet not found or has no headers.";
+      result.failedCount = items.length;
+      return result;
+    }
+
+    var iHeaders = itemsSheet.getRange(1, 1, 1, itemsSheet.getLastColumn()).getValues()[0];
+    var iItemIdIdx = -1;
+    for (var ih = 0; ih < iHeaders.length; ih++) {
+      if (String(iHeaders[ih] || "").trim().toLowerCase() === "order item id") {
+        iItemIdIdx = ih;
+        break;
+      }
+    }
+
+    var existingItemIds = {};
+    if (iItemIdIdx !== -1 && itemsSheet.getLastRow() > 1) {
+      var existingVals = itemsSheet.getRange(2, iItemIdIdx + 1, itemsSheet.getLastRow() - 1, 1).getValues();
+      for (var ei = 0; ei < existingVals.length; ei++) {
+        var eid = String(existingVals[ei][0] || "").trim().toLowerCase();
+        if (eid) existingItemIds[eid] = true;
+      }
+    }
+
+    for (var iIdx = 0; iIdx < items.length; iIdx++) {
+      var itm = items[iIdx];
+      var prodId = String(itm.productId || itm.id || "").trim();
+      var stableItemId = orderId + "-" + (prodId || ("ITEM-" + String(iIdx + 1)));
+      if (existingItemIds[stableItemId.toLowerCase()]) {
+        result.existingCount += 1;
+        continue;
+      }
+      var iQty = Math.max(1, Number(itm.quantity || itm.qty || 1));
+      var iUnit = Number(itm.unitPrice || itm.price || 0);
+      var iTotal = Number(itm.lineTotal || itm.total || (iUnit * iQty) || 0);
+      var iGstPct = Number(itm.gstRate || itm.gst || 0);
+      var iGstAmt = Number(itm.gstAmount || (iTotal * iGstPct) || 0);
+      var itemFieldMap = {
+        "order item id": stableItemId,
+        "order id": orderId,
+        "product id": prodId,
+        "product name": String(itm.productName || itm.name || ""),
+        "tier": String(itm.tier || "regular"),
+        "quantity": iQty,
+        "unit price": iUnit,
+        "gst %": iGstPct,
+        "gst amount": iGstAmt,
+        "line total": iTotal,
+        "created at": timestamp
+      };
+      var itemRow = iHeaders.map(function(h) {
+        var k = String(h || "").trim().toLowerCase();
+        return itemFieldMap[k] !== undefined ? itemFieldMap[k] : "";
+      });
+      itemsSheet.appendRow(itemRow);
+      existingItemIds[stableItemId.toLowerCase()] = true;
+      result.insertedCount += 1;
+    }
+  } catch (itemsErr) {
+    result.orderItemsSaved = false;
+    result.orderItemsError = itemsErr.toString();
+    result.failedCount = Math.max(1, items.length - result.insertedCount - result.existingCount);
+    Logger.log("Order Items append notice: " + result.orderItemsError);
+  }
+
+  return result;
 }
 
 /**
@@ -1298,11 +1519,20 @@ function doPost(e) {
         for (var r = 0; r < paymentIdValues.length; r++) {
           var existingPayId = String(paymentIdValues[r][0] || "").trim().toLowerCase();
           if (existingPayId && existingPayId === cleanPaymentQuery) {
-            Logger.log("Duplicate Payment ID detected: " + paymentId + ". Ignoring duplicate write.");
+            Logger.log("Duplicate Payment ID detected: " + paymentId + ". Running historical snapshot recovery.");
+            var existingOrderRows = getSheetRowsAsJSON(ordersSheet);
+            var matchedOrder = existingOrderRows[r] || { "Order ID": orderId };
+            var dupItemRes = recoverHistoricalOrderItems(ss, matchedOrder, timestamp);
             return jsonResponse({
               success: true,
               duplicate: true,
-              message: "Payment ID " + paymentId + " is already recorded in the Orders sheet.",
+              orderItemsSaved: dupItemRes.orderItemsSaved,
+              orderItemsError: dupItemRes.orderItemsError,
+              insertedCount: dupItemRes.insertedCount,
+              existingCount: dupItemRes.existingCount,
+              message: dupItemRes.orderItemsSaved
+                ? "Payment ID " + paymentId + " is already recorded in the Orders sheet."
+                : "Order exists, but Order Items sync is pending.",
               orderId: orderId,
               paymentId: paymentId
             });
@@ -1314,11 +1544,20 @@ function doPost(e) {
         for (var ro = 0; ro < orderIdValues.length; ro++) {
           var existingOrdId = String(orderIdValues[ro][0] || "").trim().toLowerCase();
           if (existingOrdId && existingOrdId === cleanOrderQuery) {
-            Logger.log("Duplicate Order ID detected: " + orderId + ". Ignoring duplicate write.");
+            Logger.log("Duplicate Order ID detected: " + orderId + ". Running historical snapshot recovery.");
+            var existingOrdRows = getSheetRowsAsJSON(ordersSheet);
+            var matchedOrd = existingOrdRows[ro] || { "Order ID": orderId };
+            var dupOrdItemRes = recoverHistoricalOrderItems(ss, matchedOrd, timestamp);
             return jsonResponse({
               success: true,
               duplicate: true,
-              message: "Order ID " + orderId + " is already recorded in the Orders sheet.",
+              orderItemsSaved: dupOrdItemRes.orderItemsSaved,
+              orderItemsError: dupOrdItemRes.orderItemsError,
+              insertedCount: dupOrdItemRes.insertedCount,
+              existingCount: dupOrdItemRes.existingCount,
+              message: dupOrdItemRes.orderItemsSaved
+                ? "Order ID " + orderId + " is already recorded in the Orders sheet."
+                : "Order exists, but Order Items sync is pending.",
               orderId: orderId,
               paymentId: paymentId
             });
@@ -1425,6 +1664,23 @@ function doPost(e) {
     }
 
     // ── APPEND TO "Orders" SHEET (Header-based mapping) ─────────────────────
+    var valInitRes = validateOrderItemsAgainstCatalog(ss, payload.items, subtotal);
+    if (valInitRes.valid && valInitRes.items.length > 0 && itemsNotes.indexOf("[CART_ITEMS:") === -1) {
+      var snapshotArray = valInitRes.items.map(function(it) {
+        return {
+          productId: it.productId,
+          productName: it.productName,
+          tier: it.tier,
+          quantity: it.quantity,
+          unitPrice: it.unitPrice,
+          gstPercent: it.gstRate,
+          gstAmount: it.gstAmount,
+          lineTotal: it.lineTotal
+        };
+      });
+      itemsNotes = itemsNotes + " [CART_ITEMS:" + JSON.stringify(snapshotArray) + "]";
+    }
+
     var oLastCol = ordersSheet.getLastColumn();
     var oHeaders = ordersSheet.getRange(1, 1, 1, oLastCol).getValues()[0];
     var customerId = String(payload.customerId || ("CUST-" + String(phone).slice(-6))).trim();
@@ -1483,62 +1739,12 @@ function doPost(e) {
 
     ordersSheet.appendRow(newRow);
 
-    // ── APPEND TO "Order Items" SHEET (Header-based, per-item idempotent) ───
-    try {
-      var itemsSheet = ss.getSheetByName("Order Items") || ss.getSheetByName("OrderItems");
-      if (itemsSheet && Array.isArray(payload.items) && payload.items.length > 0 && itemsSheet.getLastColumn() > 0) {
-        var iHeaders = itemsSheet.getRange(1, 1, 1, itemsSheet.getLastColumn()).getValues()[0];
-        var iItemIdIdx = -1;
-        for (var ih = 0; ih < iHeaders.length; ih++) {
-          if (String(iHeaders[ih] || "").trim().toLowerCase() === "order item id") {
-            iItemIdIdx = ih;
-            break;
-          }
-        }
-        var existingItemIds = {};
-        if (iItemIdIdx !== -1 && itemsSheet.getLastRow() > 1) {
-          var existingVals = itemsSheet.getRange(2, iItemIdIdx + 1, itemsSheet.getLastRow() - 1, 1).getValues();
-          for (var ei = 0; ei < existingVals.length; ei++) {
-            var eid = String(existingVals[ei][0] || "").trim().toLowerCase();
-            if (eid) existingItemIds[eid] = true;
-          }
-        }
-        for (var iIdx = 0; iIdx < payload.items.length; iIdx++) {
-          var itm = payload.items[iIdx];
-          var prodId = String(itm.productId || itm.id || "").trim();
-          var stableItemId = orderId + "-" + (prodId || ("ITEM-" + String(iIdx + 1)));
-          if (existingItemIds[stableItemId.toLowerCase()]) {
-            continue;
-          }
-          var iQty = Math.max(1, Number(itm.quantity || itm.qty || 1));
-          var iUnit = Number(itm.unitPrice || itm.price || 0);
-          var iTotal = Number(itm.lineTotal || itm.total || (iUnit * iQty) || 0);
-          var iGstPct = Number(itm.gstRate || itm.gst || 0);
-          var iGstAmt = Number(itm.gstAmount || (iTotal * iGstPct) || 0);
-          var itemFieldMap = {
-            "order item id": stableItemId,
-            "order id": orderId,
-            "product id": prodId,
-            "product name": String(itm.productName || itm.name || ""),
-            "tier": String(itm.tier || "regular"),
-            "quantity": iQty,
-            "unit price": iUnit,
-            "gst %": iGstPct,
-            "gst amount": iGstAmt,
-            "line total": iTotal,
-            "created at": timestamp
-          };
-          var itemRow = iHeaders.map(function(h) {
-            var k = String(h || "").trim().toLowerCase();
-            return itemFieldMap[k] !== undefined ? itemFieldMap[k] : "";
-          });
-          itemsSheet.appendRow(itemRow);
-          existingItemIds[stableItemId.toLowerCase()] = true;
-        }
-      }
-    } catch (itemsErr) {
-      Logger.log("Order Items append notice: " + itemsErr.toString());
-    }
+    // ── APPEND TO "Order Items" SHEET (Trusted catalog validation + idempotent) ─
+    var itemsResult = valInitRes.valid
+      ? ensureOrderItemsSaved(ss, orderId, valInitRes.items, timestamp)
+      : { orderItemsSaved: false, orderItemsError: valInitRes.error };
+    var orderItemsSaved = itemsResult.orderItemsSaved;
+    var orderItemsError = itemsResult.orderItemsError;
 
     // ── INVENTORY STOCK DEDUCTION (Products Tab) ───────────────────────────
     try {
@@ -1587,7 +1793,11 @@ function doPost(e) {
 
     return jsonResponse({
       success: true,
-      message: "Order recorded successfully in Google Sheets",
+      orderItemsSaved: orderItemsSaved,
+      orderItemsError: orderItemsError,
+      message: orderItemsSaved
+        ? "Order recorded successfully in Google Sheets"
+        : "Order recorded, but Order Items sync is pending",
       orderId: orderId,
       paymentId: paymentId,
       signatureVerified: signatureVerified,
@@ -2720,7 +2930,7 @@ function adminGetSettingsHandler(ss) {
   try {
     var sSheet = ss.getSheetByName("Settings");
     var settings = {
-      cod_enabled: "true",
+      cod_enabled: "false",
       shipping_charge: "60",
       free_shipping_threshold: "500",
       business_name: "Kayal Samayal",

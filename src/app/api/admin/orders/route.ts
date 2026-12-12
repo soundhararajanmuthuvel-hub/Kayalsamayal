@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { API_URL } from "@/lib/api";
+import { requireAdminSession } from "@/lib/admin-session";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  if (!requireAdminSession(req).authenticated) {
+    return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
+  }
   try {
     if (!API_URL) {
       return NextResponse.json(
@@ -39,6 +43,9 @@ export async function GET() {
 }
 
 export async function PATCH(req: NextRequest) {
+  if (!requireAdminSession(req).authenticated) {
+    return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
+  }
   try {
     const body = await req.json();
     const orderId = String(body.orderId || "").trim();

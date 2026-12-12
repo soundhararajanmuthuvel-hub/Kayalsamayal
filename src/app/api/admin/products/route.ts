@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { API_URL } from "@/lib/api";
+import { requireAdminSession } from "@/lib/admin-session";
 
 export async function POST(req: NextRequest) {
+  if (!requireAdminSession(req).authenticated) {
+    return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
+  }
   try {
     const body = await req.json();
     const productId = String(body.productId || body.id || "").trim();
@@ -99,6 +103,9 @@ async function handleProductStatusAction(
   req: NextRequest,
   action: "admin_delete_product" | "admin_deactivate_product"
 ) {
+  if (!requireAdminSession(req).authenticated) {
+    return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
+  }
   try {
     const body = await req.json();
     const productId = String(body.productId || body.id || "").trim();

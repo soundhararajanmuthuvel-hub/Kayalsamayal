@@ -16,12 +16,12 @@ function LoginForm() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setLoading(true);
 
-    const result = loginAdmin(username, password);
+    const result = await loginAdmin(username, password);
     if (!result.success) {
       setError(result.error || "Invalid username or password");
       setLoading(false);

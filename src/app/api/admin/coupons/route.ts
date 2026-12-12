@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { API_URL } from "@/lib/api";
+import { requireAdminSession } from "@/lib/admin-session";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  if (!requireAdminSession(req).authenticated) {
+    return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
+  }
   try {
     if (!API_URL) {
       return NextResponse.json(
@@ -42,6 +46,9 @@ async function handleCouponAction(
   req: NextRequest,
   action: "admin_delete_coupon" | "admin_deactivate_coupon"
 ) {
+  if (!requireAdminSession(req).authenticated) {
+    return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
+  }
   try {
     const body = await req.json();
     const code = String(body.code || "").trim().toUpperCase();
@@ -104,6 +111,9 @@ export async function PATCH(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  if (!requireAdminSession(req).authenticated) {
+    return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
+  }
   try {
     const body = await req.json();
     const code = String(body.code || "").trim().toUpperCase();
