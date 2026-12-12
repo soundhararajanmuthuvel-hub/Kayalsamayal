@@ -116,7 +116,7 @@ export default function AdminProductsPage() {
   };
 
   useEffect(() => {
-    fetchProducts(false);
+    Promise.resolve().then(() => fetchProducts(false));
     const unregister = registerRefreshHandler(() => fetchProducts(false));
     return () => {
       unregister();
