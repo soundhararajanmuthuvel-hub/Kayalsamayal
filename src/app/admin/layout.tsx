@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { AdminShell } from "@/components/admin/AdminShell";
-import { isAdminAuthenticated } from "@/lib/admin-auth";
+import { logoutAdmin } from "@/lib/admin-auth";
 import { Loader2 } from "lucide-react";
 
 export default function AdminRootLayout({ children }: { children: React.ReactNode }) {
@@ -13,17 +13,29 @@ export default function AdminRootLayout({ children }: { children: React.ReactNod
   const [authenticated, setAuthenticated] = useState(false);
 
   useEffect(() => {
-    let active = true;
-    Promise.resolve().then(() => {
-      if (!active) return;
-      const isAuth = isAdminAuthenticated();
-      setAuthenticated(isAuth);
-      setChecking(false);
+    if (pathname === "/admin/login") {
+      return;
+    }
 
-      if (!isAuth && pathname !== "/admin/login") {
+    let active = true;
+    fetch("/api/admin/auth", { cache: "no-store" })
+      .then((r) => r.json().then((d) => ({ ok: r.ok, d })))
+      .then(({ ok, d }) => {
+        if (!active) return;
+        const isAuth = Boolean(ok && d?.authenticated);
+        setAuthenticated(isAuth);
+        setChecking(false);
+        if (!isAuth) {
+          logoutAdmin();
+          router.push("/admin/login");
+        }
+      })
+      .catch(() => {
+        if (!active) return;
+        setAuthenticated(false);
+        setChecking(false);
         router.push("/admin/login");
-      }
-    });
+      });
 
     return () => {
       active = false;

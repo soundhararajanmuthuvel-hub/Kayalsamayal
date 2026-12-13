@@ -348,8 +348,12 @@ export async function POST(req: NextRequest) {
         (customer?.notes ? ` | Notes: ${customer.notes}` : ""),
     });
 
-    if (!orderResponse || !orderResponse.success) {
-      const errMsg = orderResponse?.error || orderResponse?.message || "Failed to persist order in database.";
+    if (!orderResponse || !orderResponse.success || (orderResponse as { orderItemsSaved?: boolean }).orderItemsSaved === false) {
+      const errMsg =
+        (orderResponse as { orderItemsError?: string })?.orderItemsError ||
+        orderResponse?.error ||
+        orderResponse?.message ||
+        "Failed to persist order in database.";
       console.error("[PAYMENT_VERIFICATION_PERSISTENCE_FAILED]", {
         backendOrderId: orderResponse?.orderId || null,
         razorpayOrderId: serverStoredRazorpayOrderId,
